@@ -211,6 +211,22 @@ do {
     }, "搜索识别美股且不可建仓")
 } catch { failures.append("search: \(error)") }
 
+// MARK: - 招行积存金涨跌口径
+
+do {
+    // 基准 772.60，昨收（00:00 卖出价）771.50，点差 5。
+    let base = Quote(code: "AU9999", name: "沪金99", price: 772.60,
+                     prevClose: 779.99, time: "2026-12-02 13:08:44", source: .sina)
+    let q = QuoteService.cmbQuote(base: base, code: "AU9999", spread: 5, prevSell: 771.5)
+    check(abs(q.price - 775.1) < 0.0001, "招行买入价 = 基准 + 点差/2")
+    check(abs((q.sellPrice ?? 0) - 770.1) < 0.0001, "招行卖出价 = 基准 − 点差/2")
+    check(abs(q.change - (q.valuationPrice - q.prevValuationPrice)) < 0.0001,
+          "涨跌与今日盈亏同口径")
+    check(q.changePct < 0, "基准低于昨收时涨跌为负，不再与负收益反向")
+    let zero = QuoteService.cmbQuote(base: base, code: "AU9999", spread: 5, prevSell: 770.1)
+    check(abs(zero.change) < 0.0001, "基准等于昨收时涨跌为 0")
+}
+
 // MARK: - HK valuation
 
     let hk = Position(id: 99, code: "00700", name: "腾讯控股", source: .eastmoney,

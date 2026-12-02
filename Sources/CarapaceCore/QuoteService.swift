@@ -381,20 +381,27 @@ public final class QuoteService: @unchecked Sendable {
     private func fetchCMB(codes: [String]) async throws -> [String: Quote] {
         let base = try await fetchSina(codes: ["AU9999"])
         guard let gold = base["AU9999"] else { throw QuoteError.empty("AU9999") }
-        let half = cmbSpread / 2
-        let buy = gold.price + half
-        let sell = max(0, gold.price - half)
+        let sell = max(0, gold.price - cmbSpread / 2)
         let prevSell = cmbDayBaseline(current: sell)
         var out: [String: Quote] = [:]
         // 只有黄金标的能套折算价，别的代码一律不返回。
         for code in codes where code.uppercased().contains("AU") {
-            out[code.uppercased()] = Quote(code: code.uppercased(), name: "\(gold.name)（招行）",
-                                           price: buy, prevClose: prevSell + half,
-                                           time: gold.time, source: .cmb,
-                                           sellPrice: sell, prevSellPrice: prevSell)
+            out[code.uppercased()] = Self.cmbQuote(base: gold, code: code.uppercased(),
+                                                   spread: cmbSpread, prevSell: prevSell)
         }
         if out.isEmpty { throw QuoteError.empty(codes.joined(separator: ",")) }
         return out
+    }
+
+    /// 把 Au99.99 基准折算成招行积存金报价。
+    /// 主展示价是买入价，`prevClose` 必须对应买入价（上一卖出价 + 点差），
+    /// 否则涨跌会和按卖出价算的今日盈亏反向（差半个点差）。
+    public static func cmbQuote(base: Quote, code: String, spread: Double, prevSell: Double) -> Quote {
+        let half = spread / 2
+        return Quote(code: code, name: "\(base.name)（招行）",
+                     price: base.price + half, prevClose: prevSell + spread,
+                     time: base.time, source: .cmb,
+                     sellPrice: max(0, base.price - half), prevSellPrice: prevSell)
     }
 
     /// 招行口径的当日基准：跨日时沿用上一段行情的最后一笔（夜盘连续到 02:00，约等于 00:00 价）。
