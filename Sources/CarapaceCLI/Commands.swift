@@ -125,6 +125,7 @@ private func portfolio(args: CLIArgs, store: Store) async throws -> [String: Any
         "totalValue": built.totalValue,
         "cash": built.cash,
         "totalAssets": built.totalAssets,
+        "cashWeight": optional(built.cashWeight),
         "totalCost": built.totalCost,
         "hasCompleteValuation": built.hasCompleteValuation,
         "positions": rows

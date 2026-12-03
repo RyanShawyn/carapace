@@ -111,7 +111,7 @@ struct PanelRow: Identifiable {
 @MainActor
 final class AppState: ObservableObject {
     @Published var portfolio: Portfolio?
-    /// 人民币现金余额，单列展示；不参与持仓市值和仓位。
+    /// 人民币现金余额，计入总资产和仓位分母，不计入盈亏。
     @Published var cash: Double = 0
     @Published var plans: [Int64: Plan] = [:]
     @Published var quotes: [String: Quote] = [:]
@@ -256,6 +256,8 @@ final class AppState: ObservableObject {
     let quoteService: QuoteService
     let updater: UpdateController
     private var timer: Timer?
+    /// 主窗口和菜单栏面板都可能同时展开；引用计数归零时才停掉刷新定时器。
+    private var liveSessions = 0
     private var backgroundTimer: Timer?
     private var lastDataVersion: Int32 = 0
 
@@ -397,6 +399,7 @@ final class AppState: ObservableObject {
     var todayTotal: Double? { portfolio?.todayPnl }
     var totalValue: Double { portfolio?.totalValue ?? 0 }
     var totalAssets: Double { portfolio?.totalAssets ?? cash }
+    var cashWeight: Double? { portfolio?.cashWeight }
 
     func weight(_ row: PanelRow) -> Double? {
         row.view.weight.map { $0 * 100 }
@@ -503,7 +506,7 @@ final class AppState: ObservableObject {
                 signals.append(AlertSignal(
                     id: "risk:\(view.id)", positionId: view.id, kind: .risk,
                     title: "\(view.position.name) 仓位 \(Fmt.pctInt(weight * 100)) 超过上限 \(Fmt.pctInt(singlePositionLimit * 100))",
-                    detail: "按当前市值计算；可在设置 → 行情与数据里调整上限", category: .risk))
+                    detail: "按当前总资产计算；可在设置 → 行情与数据里调整上限", category: .risk))
             }
             // 只按 id + 标题判断是否需要写库；现价/时间这类高频变化不触发每 3 秒一次写事务。
             let fingerprint = signals
@@ -588,6 +591,8 @@ final class AppState: ObservableObject {
     }
 
     func startLive() {
+        liveSessions += 1
+        guard liveSessions == 1 else { return }
         load()
         fetchAll(force: true)
         timer?.invalidate()
@@ -598,7 +603,13 @@ final class AppState: ObservableObject {
         timer = t
     }
 
-    func stopLive() { timer?.invalidate(); timer = nil }
+    func stopLive() {
+        liveSessions = max(0, liveSessions - 1)
+        guard liveSessions == 0 else { return }
+        timer?.invalidate()
+        timer = nil
+    }
+
     func refresh() { fetchAll(force: true) }
 
     private func tick() {
@@ -611,13 +622,13 @@ final class AppState: ObservableObject {
             refreshIndices()
         }
         if MarketHours.isTrading(.hk) { refreshHKD() }
+        // 展开期间所有持仓和观察都按各自设置的间隔刷新；收盘后也刷新，显示最后行情。
         let positions = (try? store.trackedPositions()) ?? []
-        let active = positions.filter { MarketHours.isTrading($0) }
-        guard !active.isEmpty else { return }
+        guard !positions.isEmpty else { return }
         for source in QuoteSource.allCases {
             let h = health[source] ?? SourceHealth()
             guard now.timeIntervalSince(h.lastAttempt) >= max(interval(for: source), h.backoff) else { continue }
-            scheduleFetch(source, positions: active, now: now)
+            scheduleFetch(source, positions: positions, now: now)
         }
     }
 

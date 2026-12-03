@@ -139,8 +139,8 @@ sqlite3 "$CARAPACE_DB" "INSERT INTO meta(key,value) VALUES('cashCNYMinor','12345
 OUT="$("$BIN" portfolio --no-quotes --json)"
 expect_ok "$OUT"
 expect_json "$OUT" "data.cash" "12345.67"
-python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; assert abs(d["totalAssets"] - (d["totalValue"] + d["cash"])) < 1e-9, d' <<<"$OUT" \
-  || fail "读取持久化现金后 totalAssets 口径"
+python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; assert abs(d["totalAssets"] - (d["totalValue"] + d["cash"])) < 1e-9, d; assert abs(d["cashWeight"] - 1) < 1e-9, d' <<<"$OUT" \
+  || fail "读取持久化现金后 totalAssets / cashWeight 口径"
 
 echo "== import"
 OUT="$("$BIN" accounts add --broker 测试券商 --name 测试账户 --default --json)"

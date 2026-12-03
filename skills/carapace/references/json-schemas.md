@@ -10,7 +10,7 @@
   "data": {},
   "meta": {
     "api_version": 1,
-    "app_version": "0.1.8",
+    "app_version": "0.1.9",
     "as_of": "2026-11-09T15:00:00+08:00",
     "db": "/Users/me/Library/Application Support/Carapace/store.sqlite3",
     "schema_version": 8,
@@ -36,7 +36,7 @@
   },
   "meta": {
     "api_version": 1,
-    "app_version": "0.1.8"
+    "app_version": "0.1.9"
   }
 }
 ```
@@ -72,7 +72,7 @@ CLI 输出的是字典，不是 Swift Codable 的直接镜像；`NSNull` 在 JSO
     {"name": "ai_keys", "ok": true, "detail": "0 个遗留密钥"}
   ],
   "api_version": 1,
-  "app_version": "0.1.8",
+  "app_version": "0.1.9",
   "schema_version": 8,
   "db": "/tmp/carapace-test/store.sqlite3",
   "app_running": false
@@ -116,6 +116,7 @@ CLI 输出的是字典，不是 Swift Codable 的直接镜像；`NSNull` 在 JSO
   "totalValue": 1000,
   "cash": 0,
   "totalAssets": 1000,
+  "cashWeight": 0,
   "totalCost": 1000,
   "totalPnl": null,
   "todayPnl": null,
@@ -139,8 +140,9 @@ CLI 输出的是字典，不是 Swift Codable 的直接镜像；`NSNull` 在 JSO
 ```
 
 行情缺失时 `quote` 是 `null`，不要把成本当现价。`totalValue` 只含持仓市值，
-`cash` 是人民币现金余额，`totalAssets = totalValue + cash`；仓位权重仍以持仓市值为分母，
-现金不参与仓位。收益率只在 App 总览显示，CLI 不返回 `returnPct`。
+`cash` 是人民币现金余额，`totalAssets = totalValue + cash`；`weight` 以 `totalAssets` 为分母，
+现金也占仓位；`cashWeight` 是现金占总资产的比例，总资产为 0 时是 `null`。
+收益率只在 App 总览显示，CLI 不返回 `returnPct`。
 
 ### Plan
 

@@ -26,8 +26,8 @@ struct OverviewView: View {
                 }
 
                 HStack(spacing: 10) {
-                    StatCard(label: "总市值", value: money(state.portfolio?.totalValue ?? 0),
-                             detail: "成本 \(money(state.portfolio?.totalCost ?? 0))")
+                    StatCard(label: "总资产", value: money(state.totalAssets),
+                             detail: "持仓 \(money(state.totalValue)) · 现金 \(money(state.cash))")
                     StatCard(label: "今日盈亏", value: state.portfolio?.todayPnl.map(signedMoney) ?? "—",
                              detail: state.portfolio?.todayPnl == nil ? "行情不完整" : "按现价计算",
                              tint: (state.portfolio?.todayPnl ?? 0) >= 0 ? Theme.up : Theme.down)
@@ -53,7 +53,7 @@ struct OverviewView: View {
                     OverviewPositionTable(state: state, showsReturnPct: true, showsCashRow: true)
                 }
                 if state.rows.contains(where: { $0.position.market == .hk }) {
-                    Text("港股价格与盈亏按 HKD 显示；总市值、今日盈亏和仓位按港币汇率折算成 CNY。")
+                    Text("港股价格与盈亏按 HKD 显示；持仓市值、今日盈亏和仓位按港币汇率折算成 CNY，现金为人民币。")
                         .font(.system(size: 10)).foregroundStyle(Theme.faint)
                         .padding(.top, 6)
                 }
@@ -285,7 +285,7 @@ struct PositionsView: View {
                 }
             } else {
                 watchTable(rows)
-                Text("观察标的不计入总市值与盈亏；买入或导入同代码成交后会自动转为持仓。")
+                Text("观察标的不计入总资产与盈亏；买入或导入同代码成交后会自动转为持仓。")
                     .font(.system(size: 10.5)).foregroundStyle(Theme.muted)
             }
         }
@@ -602,7 +602,7 @@ struct OverviewPositionTable: View {
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 1) {
                             Text("现金").font(.system(size: 12, weight: .semibold))
-                            Text("CNY · 不计入仓位").font(.system(size: 9.5))
+                            Text("CNY · 计入总资产").font(.system(size: 9.5))
                                 .foregroundStyle(Theme.faint)
                         }.frame(width: nameW, alignment: .leading)
                         cashDash(priceW)
@@ -617,7 +617,11 @@ struct OverviewPositionTable: View {
                             .lineLimit(1).minimumScaleFactor(0.75)
                             .frame(width: qtyW, alignment: .trailing)
                         cashDash(costW)
-                        cashDash(posW)
+                        Text(state.cashWeight.map { pct($0 * 100) } ?? "—")
+                            .foregroundStyle(Theme.muted)
+                            .frame(width: posW, alignment: .trailing)
+                            .lineLimit(1).minimumScaleFactor(0.85)
+                            .help(state.cashWeight.map { "现金占总资产 \(pct($0 * 100))" } ?? "")
                         Text("编辑…")
                             .foregroundStyle(Theme.accent)
                             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -1086,7 +1090,7 @@ struct PositionDetailView: View {
 @MainActor
 func top3Weight(_ state: AppState) -> Double {
     let values = (state.portfolio?.views ?? []).compactMap(\.valueCNY).sorted(by: >)
-    let total = values.reduce(0, +)
+    let total = state.totalAssets
     guard total > 0 else { return 0 }
     return values.prefix(3).reduce(0, +) / total
 }

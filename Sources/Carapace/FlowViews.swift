@@ -887,7 +887,7 @@ struct CashSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("现金").font(.system(size: 15, weight: .semibold))
-            Text("人民币余额，单列展示；不计入持仓市值、仓位和盈亏。")
+            Text("人民币余额，计入总资产和仓位，不计入盈亏。")
                 .font(.system(size: 10.5)).foregroundStyle(Theme.muted)
             TextField("金额", text: $amount).textFieldStyle(.roundedBorder)
             Text("随数据库一起备份。")

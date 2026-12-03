@@ -6,6 +6,7 @@ import CarapaceCore
 final class MainWindowController: NSObject, NSWindowDelegate {
     private let state: AppState
     private var window: NSWindow?
+    private var live = false
 
     init(state: AppState) {
         self.state = state
@@ -34,9 +35,19 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+        if !live {
+            live = true
+            state.startLive()
+        }
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool { true }
+
+    func windowWillClose(_ notification: Notification) {
+        guard live else { return }
+        live = false
+        state.stopLive()
+    }
 }
 
 struct MainWindowView: View {
@@ -121,9 +132,6 @@ struct MainWindowView: View {
                         }
                     }
             }
-        }
-        .onAppear {
-            state.refresh()
         }
         }
     }

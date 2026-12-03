@@ -281,7 +281,8 @@ struct PanelView: View {
                 .help(Fmt.money(state.cash, digits: 2))
             Text("—").font(.system(size: 12.5))
                 .foregroundStyle(.tertiary).frame(width: costW)
-            Text("—").font(.system(size: 12))
+            Text(state.cashWeight.map { Fmt.pctInt($0 * 100) } ?? "—")
+                .font(.system(size: 12))
                 .foregroundStyle(.tertiary).frame(width: posW)
             Text("—").font(.system(size: 12.5))
                 .foregroundStyle(.tertiary).frame(width: nextW)
@@ -292,7 +293,9 @@ struct PanelView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture { onOpenApp?() }
-        .help("现金 \(Fmt.money(state.cash, digits: 2)) 元，主窗口可编辑")
+        .help("现金 \(Fmt.money(state.cash, digits: 2)) 元"
+              + (state.cashWeight.map { "，占总资产 \(Fmt.pctInt($0 * 100))" } ?? "")
+              + "；主窗口可编辑")
     }
 
     private func cashCompact(_ value: Double) -> String {
@@ -574,8 +577,8 @@ struct PanelView: View {
                         .foregroundStyle(color(for: state.todayTotal ?? 0))
                 }
                 HStack(spacing: 3) {
-                    Text("已知市值").font(.system(size: 11)).foregroundStyle(.secondary)
-                    Text(Fmt.wan(state.totalValue))
+                    Text("总资产").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(Fmt.wan(state.totalAssets))
                         .font(.system(size: 12, weight: .semibold))
                 }
             }

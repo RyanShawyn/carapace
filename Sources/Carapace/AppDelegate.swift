@@ -55,7 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if ProcessInfo.processInfo.environment["CARAPACE_SHOW_IMPORT"] == "1" {
                 state.showImport = true
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { state.refresh() }
+            // 主窗口或面板展开时由 startLive() 立即拉一次，之后按设置的间隔刷新。
             let defaults = CarapaceDefaults.store
             if let updated = defaults.string(forKey: "updatedToVersion") {
                 defaults.removeObject(forKey: "updatedToVersion")

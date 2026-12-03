@@ -95,6 +95,7 @@ python3 -I -c '
 import json, sys
 d = json.load(sys.stdin)["data"]
 assert abs(d["totalAssets"] - (d["totalValue"] + d["cash"])) < 1e-9, d
+assert abs(d["cashWeight"] - 1) < 1e-9, d
 ' <<<"$OUT"
 
 echo "== request-id idempotency"

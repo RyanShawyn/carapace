@@ -10,6 +10,7 @@ public struct PositionView: Identifiable, Sendable {
     public var previousPnl: Double?
     public var previousPnlDate: String?
     public var totalPnl: Double?
+    /// 占总资产（持仓市值 + 现金）的比例；无行情时为 nil。
     public var weight: Double?
     public var nextLevel: PlanLevel?
     public var isStopActive: Bool
@@ -53,10 +54,14 @@ public struct Portfolio: Sendable {
     public var totalPnl: Double?
     public var todayPnl: Double?
     public var hasCompleteValuation: Bool
-    /// 现金余额（CNY），只单列展示；不计入持仓市值、权重和盈亏。
+    /// 现金余额（CNY），计入总资产和仓位分母，不计入盈亏。
     public var cash: Double = 0
     /// 持仓市值 + 现金。
     public var totalAssets: Double { totalValue + cash }
+    /// 现金占总资产的比例（0...1）；总资产为 0 时为 nil。
+    public var cashWeight: Double? {
+        totalAssets > 0 ? cash / totalAssets : nil
+    }
 }
 
 public enum PortfolioBuilder {
@@ -100,9 +105,10 @@ public enum PortfolioBuilder {
         let complete = views.allSatisfy { $0.value != nil }
         let totalValue = views.reduce(0.0) { $0 + ($1.valueCNY ?? 0) }
         let totalCost = views.reduce(0.0) { $0 + $1.position.costValue * $1.fxRate }
+        let totalAssets = totalValue + safeCash
         for i in views.indices {
-            guard totalValue > 0, let value = views[i].valueCNY else { continue }
-            views[i].weight = value / totalValue
+            guard totalAssets > 0, let value = views[i].valueCNY else { continue }
+            views[i].weight = value / totalAssets
         }
         return Portfolio(views: views, totalValue: totalValue, totalCost: totalCost,
                          totalPnl: complete ? views.reduce(0.0) { $0 + ($1.totalPnl ?? 0) * $1.fxRate } : nil,
