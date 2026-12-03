@@ -63,7 +63,8 @@ func quoteDict(_ quote: Quote) -> [String: Any] {
         "source": quote.source.rawValue,
         "sellPrice": optional(quote.sellPrice),
         "prevSellPrice": optional(quote.prevSellPrice),
-        "valuationPrice": quote.valuationPrice
+        "valuationPrice": quote.valuationPrice,
+        "estimated": quote.isEstimated
     ]
 }
 

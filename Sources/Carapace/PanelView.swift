@@ -28,7 +28,7 @@ struct PanelView: View {
     /// 持仓区最大高度；超过后滚动，避免把面板顶出屏幕。
     private var listHeight: CGFloat {
         let expanded: CGFloat = state.expanded == nil ? 0 : 140
-        let rows = CGFloat(state.rows.count) * 38 + expanded
+        let rows = CGFloat(state.rows.count) * 46 + expanded
         // 观察行有两行（关注价/备注），比持仓行高一些。
         let watches = state.watchRows.isEmpty
             ? 0 : CGFloat(state.watchRows.count) * 52 + 24
@@ -160,9 +160,24 @@ struct PanelView: View {
             }
             .frame(width: nameW, alignment: .leading)
 
-            Text(row.view.quote.map { Fmt.price($0.price) } ?? "—")
-                .font(.system(size: 15, weight: .semibold))
-                .frame(width: priceW)
+            VStack(spacing: 0) {
+                HStack(spacing: 2) {
+                    Text(row.view.quote.map { Fmt.price($0.price) } ?? "—")
+                        .font(.system(size: 15, weight: .semibold))
+                    if row.view.quote?.isEstimated == true {
+                        Text("估")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(Theme.amber)
+                            .help("招行行情不可用，按沪金99 ± 点差估算")
+                    }
+                }
+                if let q = row.view.quote {
+                    Text("昨收 \(Fmt.price(q.prevClose))")
+                        .font(.system(size: 8.5))
+                        .foregroundStyle(Theme.faint)
+                }
+            }
+            .frame(width: priceW)
 
             VStack(spacing: 0) {
                 Text(row.view.quote.map { Fmt.signedPct($0.changePct) } ?? "—")
@@ -178,10 +193,20 @@ struct PanelView: View {
             }
             .frame(width: chgW)
 
-            Text(row.view.quote.map { _ in Fmt.signedMoney(row.view.todayPnl ?? 0) } ?? "—")
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(color(for: row.view.quote.map { _ in row.view.todayPnl ?? 0 }))
-                .frame(width: pnlW)
+            VStack(spacing: 0) {
+                Text(row.view.quote.map { _ in Fmt.signedMoney(row.view.todayPnl ?? 0) } ?? "—")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(color(for: row.view.quote.map { _ in row.view.todayPnl ?? 0 }))
+                if let previous = row.view.previousPnl {
+                    Text("前日 \(Fmt.signedMoney(previous))")
+                        .font(.system(size: 8.5))
+                        .foregroundStyle(color(for: previous))
+                        .opacity(0.8)
+                }
+            }
+            .frame(width: pnlW)
+            .help(row.view.previousPnl == nil ? ""
+                  : "前一净值日（\(row.view.previousPnlDate ?? "—")）的收益，已计入前一日，不计入今日盈亏")
 
             Text(Fmt.money(row.position.quantity,
                            digits: row.position.unit.digits))
@@ -376,7 +401,9 @@ struct PanelView: View {
                !plan.levels.isEmpty || !(plan.description ?? "").isEmpty
                    || !(plan.nextReview ?? "").isEmpty {
                 if let quote = row.view.quote {
-                    Text("\(quote.source.displayName) · 行情 \(quote.time)")
+                    Text("\(quote.source.displayName) · 行情 \(quote.time)"
+                         + (quote.sellPrice.map { " · 卖出价 \(Fmt.price($0))" } ?? "")
+                         + (quote.isEstimated ? " · 估算" : ""))
                         .font(.system(size: 9.5)).foregroundStyle(.tertiary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, pad + 8).padding(.top, 5)

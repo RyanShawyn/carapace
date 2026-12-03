@@ -281,6 +281,58 @@ do {
           "行情时间不可用时沿用上次价格")
 }
 
+// MARK: - 招行市场中心行情
+
+do {
+    let sample = #"""
+    {"success":true,"code":"SUC0000","data":{"NowTime":"2026/12/03 10:30:00",
+     "MarketDay":true,"QuotedPrice":true,
+     "FQAMBPRCZ1":{"zPrcDpt":"1.20","zDvlCur":"1.00","zBuyPrc":"800.20","zSelPrc":"795.20"}}}
+    """#
+    let market = QuoteService.parseCMBMarketCenter(Data(sample.utf8))
+    check(market != nil, "解析招行市场中心报价")
+    if let market {
+        check(abs(market.buy - 800.2) < 0.0001, "招行买入价")
+        check(abs(market.sell - 795.2) < 0.0001, "招行卖出价")
+        let q = QuoteService.cmbQuote(market: market, code: "AU9999")
+        check(q.source == .cmb && !q.isEstimated, "主行情不标估算")
+        check(abs(q.price - 800.2) < 0.0001 && abs(q.prevClose - 799.0) < 0.0001,
+              "现价与昨收都按买入价")
+        check(abs((q.sellPrice ?? 0) - 795.2) < 0.0001
+              && abs((q.prevSellPrice ?? 0) - 794.2) < 0.0001,
+              "卖出价与昨卖都按卖出价")
+        check(abs(q.change - 1.2) < 0.0001, "涨跌用买入价日涨跌")
+        check(q.time == "2026-12-03 10:30:00", "招行时间格式")
+
+        let position = Position(id: 101, code: "AU9999", name: "示例黄金", source: .cmb,
+                                unit: .gram, quantity: 10, avgCost: 780, status: .open,
+                                openedAt: "2026-01-01")
+        let portfolio = PortfolioBuilder.build(positions: [position], plans: [:],
+                                               quotes: ["AU9999": q], executed: [:])
+        check(abs((portfolio.views[0].todayPnl ?? 0) - 10.0) < 0.01,
+              "招行今日盈亏按卖出价日涨跌（zDvlCur）")
+        check(abs((portfolio.views[0].totalPnl ?? 0) - 152.0) < 0.01,
+              "招行持仓盈亏按卖出价估值")
+    }
+
+    let closed = #"""
+    {"success":true,"code":"SUC0000","data":{"NowTime":"2026/12/03 10:30:00",
+     "MarketDay":false,"QuotedPrice":true,
+     "FQAMBPRCZ1":{"zPrcDpt":"1.20","zDvlCur":"1.00","zBuyPrc":"800.20","zSelPrc":"795.20"}}}
+    """#
+    check(QuoteService.parseCMBMarketCenter(Data(closed.utf8)) == nil, "非交易日不采用招行报价")
+
+    let broken = #"{"success":false,"code":"MDU0902","msg":"系统处理异常","data":null}"#
+    check(QuoteService.parseCMBMarketCenter(Data(broken.utf8)) == nil, "招行接口异常返回 nil")
+
+    let inverted = #"""
+    {"success":true,"code":"SUC0000","data":{"NowTime":"2026/12/03 10:30:00",
+     "MarketDay":true,"QuotedPrice":true,
+     "FQAMBPRCZ1":{"zPrcDpt":"1.20","zDvlCur":"1.00","zBuyPrc":"795.20","zSelPrc":"800.20"}}}
+    """#
+    check(QuoteService.parseCMBMarketCenter(Data(inverted.utf8)) == nil, "买入价低于卖出价视为异常")
+}
+
 // MARK: - HK valuation
 
     let hk = Position(id: 99, code: "00700", name: "腾讯控股", source: .eastmoney,
@@ -311,6 +363,8 @@ do {
                                                quotes: ["000001": previous], executed: [:])
     check(abs((prevPortfolio.views[0].value ?? 0) - 1050) < 0.01, "基金按前一日净值估值")
     check(abs((prevPortfolio.views[0].todayPnl ?? -1)) < 0.01, "前一日净值不计入今日盈亏")
+    check(abs((prevPortfolio.views[0].previousPnl ?? 0) - 50) < 0.01, "前一日净值收益单独展示")
+    check(prevPortfolio.views[0].previousPnlDate == yesterday, "前一日净值收益带净值日期")
     check(abs((prevPortfolio.views[0].totalPnl ?? 0) - 50) < 0.01, "基金总盈亏照常计算")
 
     let today = MarketHours.dateString()
@@ -319,6 +373,7 @@ do {
     let todayPortfolio = PortfolioBuilder.build(positions: [fund], plans: [:],
                                                 quotes: ["000001": current], executed: [:])
     check(abs((todayPortfolio.views[0].todayPnl ?? 0) - 50) < 0.01, "当日净值计入今日盈亏")
+    check(todayPortfolio.views[0].previousPnl == nil, "当日净值不再重复展示前日收益")
 }
 
 // MARK: - v8 migration and agent writes
@@ -463,6 +518,21 @@ check(!MarketHours.isTrading(.gram, at: shanghai("2026-11-10 04:00")), "黄金�
 check(MarketHours.isTrading(.hk, at: shanghai("2026-11-09 10:00")), "港股上午")
 check(!MarketHours.isTrading(.hk, at: shanghai("2026-11-09 12:30")), "港股午休")
 check(MarketHours.isTrading(.hk, at: shanghai("2026-11-09 14:00")), "港股下午")
+
+// 招行积存金 09:10–次日 02:00
+check(!MarketHours.isTradingCMB(at: shanghai("2026-11-09 09:09")), "招行 09:10 前未开市")
+check(MarketHours.isTradingCMB(at: shanghai("2026-11-09 09:10")), "招行 09:10 开市")
+check(MarketHours.isTradingCMB(at: shanghai("2026-11-10 02:00")), "招行夜盘到 02:00")
+check(!MarketHours.isTradingCMB(at: shanghai("2026-11-10 02:01")), "招行 02:00 后休市")
+check(MarketHours.isTradingCMB(at: shanghai("2026-11-13 23:59")), "招行周五夜盘")
+check(MarketHours.isTradingCMB(at: shanghai("2026-11-14 01:00")), "招行周六凌晨延续周五夜盘")
+check(!MarketHours.isTradingCMB(at: shanghai("2026-11-14 09:10")), "招行周六白天休市")
+check(!MarketHours.isTradingCMB(at: shanghai("2026-11-16 01:00")), "招行周一凌晨休市")
+let cmbPosition = Position(id: 102, code: "AU9999", name: "示例黄金", source: .cmb,
+                           unit: .gram, quantity: 1, avgCost: 1, status: .open,
+                           openedAt: "2026-01-01")
+check(MarketHours.isTrading(cmbPosition, at: shanghai("2026-11-09 22:00")), "持仓按招行时段判断")
+check(!MarketHours.isTrading(cmbPosition, at: shanghai("2026-11-10 03:00")), "招行持仓夜间休市")
 
 // 停止档生效后不再推荐买入档
 let plan = Plan(id: 1, positionId: 1, version: 1, author: "user",

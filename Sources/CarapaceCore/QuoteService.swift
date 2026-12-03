@@ -20,7 +20,10 @@ public enum QuoteError: LocalizedError {
 }
 
 final class AllowlistProtocol: URLProtocol {
-    static let hosts: Set<String> = ["push2.eastmoney.com", "hq.sinajs.cn", "suggest3.sinajs.cn"]
+    static let hosts: Set<String> = [
+        "push2.eastmoney.com", "hq.sinajs.cn", "suggest3.sinajs.cn",
+        "mbmodule-openapi.paas.cmbchina.com"
+    ]
     private static let forward = URLSession(configuration: .default)
     private var dataTask: URLSessionDataTask?
 
@@ -32,7 +35,16 @@ final class AllowlistProtocol: URLProtocol {
             client?.urlProtocol(self, didFailWithError: QuoteError.blocked(request.url?.host ?? "?"))
             return
         }
-        dataTask = Self.forward.dataTask(with: request) { [weak self] data, response, error in
+        // URLProtocol 拿到的 POST 请求通常只有 httpBodyStream，没有 httpBody；
+        // 转发前读出来塞进 httpBody，否则招行市场中心的 form 参数会丢。
+        // 注意先清 stream 再赋 body：URLRequest 设置其中任一都会清掉另一个。
+        var forwarded = request
+        if forwarded.httpBody == nil, let stream = request.httpBodyStream {
+            let body = Self.readBody(stream)
+            forwarded.httpBodyStream = nil
+            forwarded.httpBody = body
+        }
+        dataTask = Self.forward.dataTask(with: forwarded) { [weak self] data, response, error in
             guard let self else { return }
             if let error {
                 self.client?.urlProtocol(self, didFailWithError: error)
@@ -47,6 +59,20 @@ final class AllowlistProtocol: URLProtocol {
             self.client?.urlProtocolDidFinishLoading(self)
         }
         dataTask?.resume()
+    }
+
+    private static func readBody(_ stream: InputStream) -> Data? {
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        let size = 4096
+        var buffer = [UInt8](repeating: 0, count: size)
+        while true {
+            let read = stream.read(&buffer, maxLength: size)
+            if read <= 0 { break }
+            data.append(buffer, count: read)
+        }
+        return data.isEmpty ? nil : data
     }
 
     override func stopLoading() {
@@ -373,12 +399,27 @@ public final class QuoteService: @unchecked Sendable {
         return out
     }
 
-    /// 招行积存金不对外提供实时接口（官方接口需鉴权），按协议以 Au99.99 为基准加减点差折算。
-    /// 实时买入价（客户买入，招行 App 主展示的价）= 基准 + 点差/2；
+    /// 招行积存金优先取招行手机银行同源的市场中心实时买卖价；
+    /// 接口不可用时回退到沪金99 ± 点差，并在报价上标「估算」。
+    /// 回退时：实时买入价（客户买入）= 基准 + 点差/2，
     /// 实时卖出价（客户卖出/赎回，持仓金额和收益按它算）= 基准 − 点差/2。
     /// 招行的「今日收益」从当日 00:00 起算，所以昨收不能用新浪的日盘收盘价，
-    /// 这里用本地记录的跨日收盘价（夜盘连续交易，约等于 00:00 价）当基准。
+    /// 用本地记录的跨日收盘价（夜盘连续交易，约等于 00:00 价）当基准。
     private func fetchCMB(codes: [String]) async throws -> [String: Quote] {
+        do {
+            let market = try await fetchCMBMarketCenter()
+            var out: [String: Quote] = [:]
+            for code in codes where code.uppercased().contains("AU") {
+                out[code.uppercased()] = Self.cmbQuote(market: market, code: code.uppercased())
+            }
+            if out.isEmpty { throw QuoteError.empty(codes.joined(separator: ",")) }
+            return out
+        } catch {
+            return try await fetchCMBFallback(codes: codes)
+        }
+    }
+
+    private func fetchCMBFallback(codes: [String]) async throws -> [String: Quote] {
         let base = try await fetchSina(codes: ["AU9999"])
         guard let gold = base["AU9999"] else { throw QuoteError.empty("AU9999") }
         let sell = max(0, gold.price - cmbSpread / 2)
@@ -386,11 +427,95 @@ public final class QuoteService: @unchecked Sendable {
         var out: [String: Quote] = [:]
         // 只有黄金标的能套折算价，别的代码一律不返回。
         for code in codes where code.uppercased().contains("AU") {
-            out[code.uppercased()] = Self.cmbQuote(base: gold, code: code.uppercased(),
-                                                   spread: cmbSpread, prevSell: prevSell)
+            var quote = Self.cmbQuote(base: gold, code: code.uppercased(),
+                                      spread: cmbSpread, prevSell: prevSell)
+            quote.isEstimated = true
+            out[code.uppercased()] = quote
         }
         if out.isEmpty { throw QuoteError.empty(codes.joined(separator: ",")) }
         return out
+    }
+
+    /// 招行手机银行「市场中心」实时报价（与招行 App 同源）。
+    /// `zBuyPrc` 客户买入价、`zSelPrc` 客户卖出价；
+    /// `zPrcDpt` 买入价日涨跌、`zDvlCur` 中间价日涨跌（点差固定时等于卖出价日涨跌）。
+    public struct CMBMarketQuote: Equatable, Sendable {
+        public var buy: Double
+        public var sell: Double
+        public var buyChange: Double
+        public var midChange: Double
+        public var time: String
+    }
+
+    private static let cmbMarketCenterURL = URL(
+        string: "https://mbmodule-openapi.paas.cmbchina.com/product/v1/func/market-center")!
+    private static let cmbMarketCenterParams = #"[{"prdType":"H","prdCode":""}]"#
+    private static let cmbFormAllowed: CharacterSet = {
+        var set = CharacterSet.alphanumerics
+        set.insert(charactersIn: "-._~")
+        return set
+    }()
+
+    private func fetchCMBMarketCenter() async throws -> CMBMarketQuote {
+        var req = URLRequest(url: Self.cmbMarketCenterURL)
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded; charset=UTF-8",
+                     forHTTPHeaderField: "Content-Type")
+        req.setValue("https://mbmodule-openapi.paas.cmbchina.com/", forHTTPHeaderField: "Referer")
+        let encoded = Self.cmbMarketCenterParams.addingPercentEncoding(
+            withAllowedCharacters: Self.cmbFormAllowed) ?? Self.cmbMarketCenterParams
+        req.httpBody = Data("params=\(encoded)".utf8)
+        let (data, response) = try await session.data(for: req)
+        try check(response)
+        guard let quote = Self.parseCMBMarketCenter(data) else {
+            throw QuoteError.decode
+        }
+        return quote
+    }
+
+    /// 解析招行市场中心响应；字段不全或非交易状态时返回 nil，由调用方回退。
+    public static func parseCMBMarketCenter(_ data: Data) -> CMBMarketQuote? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (root["success"] as? Bool) == true,
+              (root["code"] as? String) == "SUC0000",
+              let body = root["data"] as? [String: Any],
+              (body["MarketDay"] as? Bool) == true,
+              (body["QuotedPrice"] as? Bool) == true,
+              let raw = findCMBQuote(in: body),
+              let now = body["NowTime"] as? String,
+              let buy = number(raw["zBuyPrc"]), buy > 0,
+              let sell = number(raw["zSelPrc"]), sell > 0, buy >= sell,
+              let buyChange = number(raw["zPrcDpt"]),
+              let midChange = number(raw["zDvlCur"]),
+              buy - buyChange > 0, sell - midChange > 0 else { return nil }
+        return CMBMarketQuote(buy: buy, sell: sell, buyChange: buyChange,
+                              midChange: midChange,
+                              time: now.replacingOccurrences(of: "/", with: "-"))
+    }
+
+    /// 银行可能调整产品或字段层级，按字段名递归找报价对象。
+    private static func findCMBQuote(in value: Any) -> [String: Any]? {
+        if let dict = value as? [String: Any] {
+            if dict["zBuyPrc"] != nil, dict["zSelPrc"] != nil { return dict }
+            for child in dict.values {
+                if let found = findCMBQuote(in: child) { return found }
+            }
+        } else if let array = value as? [Any] {
+            for child in array {
+                if let found = findCMBQuote(in: child) { return found }
+            }
+        }
+        return nil
+    }
+
+    /// 招行市场中心报价 → 行情模型。
+    /// 主展示价是买入价，涨跌用买入价日涨跌；估值/盈亏用卖出价，
+    /// 卖出价日涨跌用中间价日涨跌（点差固定时两者相等）。
+    public static func cmbQuote(market: CMBMarketQuote, code: String) -> Quote {
+        Quote(code: code, name: "招行积存金",
+              price: market.buy, prevClose: market.buy - market.buyChange,
+              time: market.time, source: .cmb,
+              sellPrice: market.sell, prevSellPrice: market.sell - market.midChange)
     }
 
     /// 把 Au99.99 基准折算成招行积存金报价。

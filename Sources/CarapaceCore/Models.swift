@@ -3,7 +3,7 @@ import Foundation
 public enum QuoteSource: String, Codable, CaseIterable, Identifiable, Sendable {
     case eastmoney
     case sina
-    /// 招行积存金：不单独取数，按上金所 Au99.99 实时价加减招行点差折算。
+    /// 招行积存金：优先取招行市场中心实时买卖价，失败时回退到上金所 Au99.99 折算。
     case cmb
     /// 场外基金：新浪基金净值接口，交易日约 20:00 后更新一次。
     case fund
@@ -45,7 +45,7 @@ public enum QuoteSource: String, Codable, CaseIterable, Identifiable, Sendable {
         case .sina:
             return "需带 Referer，限频较严；建议不低于 10 秒，黄金行情本身 1–2 秒更新。"
         case .cmb:
-            return "基准取新浪沪金99（上金所 Au99.99）；现价 = 赎回价 = 基准 − 点差/2，买入价 = 基准 + 点差/2。今日收益按当日 00:00 起算。"
+            return "优先取招行市场中心实时买入/卖出价，与招行 App 同源；接口不可用时回退到沪金99 ± 点差并标「估算」。今日收益按当日 00:00 起算。"
         case .fund:
             return "场外基金用新浪净值接口，一天一个净值，交易日约 20:00 后更新；盘中不变属正常。"
         }
@@ -284,13 +284,17 @@ public struct Quote: Equatable, Sendable {
     /// 部分渠道有买卖两档（招行积存金）：估值、持仓金额用「实时卖出价」。
     public var sellPrice: Double?
     public var prevSellPrice: Double?
+    /// 回退到上金所折算价时为 true，UI 标「估算」。
+    public var isEstimated: Bool
 
     public init(code: String, name: String, price: Double, prevClose: Double,
                 time: String, source: QuoteSource,
-                sellPrice: Double? = nil, prevSellPrice: Double? = nil) {
+                sellPrice: Double? = nil, prevSellPrice: Double? = nil,
+                isEstimated: Bool = false) {
         self.code = code; self.name = name; self.price = price
         self.prevClose = prevClose; self.time = time; self.source = source
         self.sellPrice = sellPrice; self.prevSellPrice = prevSellPrice
+        self.isEstimated = isEstimated
     }
 
     /// 估值价：有卖出档用卖出价，否则用主展示价。

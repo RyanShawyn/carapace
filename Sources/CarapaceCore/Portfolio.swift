@@ -6,6 +6,9 @@ public struct PositionView: Identifiable, Sendable {
     public var quote: Quote?
     public var value: Double?
     public var todayPnl: Double?
+    /// 场外基金前一日净值对应的收益；只展示，不计入组合今日盈亏。
+    public var previousPnl: Double?
+    public var previousPnlDate: String?
     public var totalPnl: Double?
     public var weight: Double?
     public var nextLevel: PlanLevel?
@@ -18,11 +21,14 @@ public struct PositionView: Identifiable, Sendable {
     public init(position: Position, quote: Quote?, value: Double?,
                 todayPnl: Double?, totalPnl: Double?, weight: Double?,
                 nextLevel: PlanLevel?, isStopActive: Bool,
-                fxRate: Double = 1, valueCNY: Double? = nil) {
+                fxRate: Double = 1, valueCNY: Double? = nil,
+                previousPnl: Double? = nil, previousPnlDate: String? = nil) {
         self.position = position
         self.quote = quote
         self.value = value
         self.todayPnl = todayPnl
+        self.previousPnl = previousPnl
+        self.previousPnlDate = previousPnlDate
         self.totalPnl = totalPnl
         self.weight = weight
         self.nextLevel = nextLevel
@@ -57,6 +63,12 @@ public enum PortfolioBuilder {
                 if p.source == .fund, !MarketHours.isToday(q.time) { return 0 }
                 return (q.valuationPrice - q.prevValuationPrice) * p.quantity
             }
+            // 前一日净值已经公布但今天还没更新：展示上一净值日的收益，但不计入今日盈亏。
+            let previous: Double? = quote.flatMap { q in
+                guard p.source == .fund, !MarketHours.isToday(q.time) else { return nil }
+                return (q.valuationPrice - q.prevValuationPrice) * p.quantity
+            }
+            let previousDate = previous == nil ? nil : quote.map { String($0.time.prefix(10)) }
             let total = quote.map { ($0.valuationPrice - p.avgCost) * p.quantity }
             let plan = plans[p.id]
             let done = executed[p.id] ?? []
@@ -71,7 +83,8 @@ public enum PortfolioBuilder {
             return PositionView(position: p, quote: quote, value: value,
                                 todayPnl: today, totalPnl: total, weight: nil,
                                 nextLevel: next, isStopActive: stop != nil,
-                                fxRate: rate, valueCNY: valueCNY)
+                                fxRate: rate, valueCNY: valueCNY,
+                                previousPnl: previous, previousPnlDate: previousDate)
         }
         let complete = views.allSatisfy { $0.value != nil }
         let totalValue = views.reduce(0.0) { $0 + ($1.valueCNY ?? 0) }

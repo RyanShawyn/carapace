@@ -310,7 +310,7 @@ struct DataSettingsView: View {
                     Text(Fmt.pctInt(state.singlePositionLimit * 100))
                         .font(.system(size: 10.5, design: .monospaced)).frame(width: 36)
                 }
-                Text("点差：现价 = 沪金99 + 点差/2，持仓金额 = 沪金99 − 点差/2。仓位超限会进入「需要你处理」和菜单栏提醒。")
+                Text("点差只在回退时使用：现价 = 沪金99 + 点差/2，持仓金额 = 沪金99 − 点差/2。优先取招行市场中心实时买卖价。仓位超限会进入「需要你处理」和菜单栏提醒。")
                     .font(.system(size: 9.5)).foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
             }

@@ -10,7 +10,7 @@
   "data": {},
   "meta": {
     "api_version": 1,
-    "app_version": "0.1.6",
+    "app_version": "0.1.7",
     "as_of": "2026-11-09T15:00:00+08:00",
     "db": "/Users/me/Library/Application Support/Carapace/store.sqlite3",
     "schema_version": 8,
@@ -36,7 +36,7 @@
   },
   "meta": {
     "api_version": 1,
-    "app_version": "0.1.6"
+    "app_version": "0.1.7"
   }
 }
 ```
@@ -72,7 +72,7 @@ CLI 输出的是字典，不是 Swift Codable 的直接镜像；`NSNull` 在 JSO
     {"name": "ai_keys", "ok": true, "detail": "0 个遗留密钥"}
   ],
   "api_version": 1,
-  "app_version": "0.1.6",
+  "app_version": "0.1.7",
   "schema_version": 8,
   "db": "/tmp/carapace-test/store.sqlite3",
   "app_running": false
@@ -172,9 +172,12 @@ CLI 输出的是字典，不是 Swift Codable 的直接镜像；`NSNull` 在 JSO
   "source": "eastmoney",
   "sellPrice": null,
   "prevSellPrice": null,
-  "valuationPrice": 10
+  "valuationPrice": 10,
+  "estimated": false
 }
 ```
+
+`estimated` 为 `true` 表示招行行情接口不可用，价格按沪金99 ± 点差折算，不是招行实时价。
 
 ### Review
 

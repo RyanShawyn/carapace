@@ -6,7 +6,7 @@ A turtle in your menu bar. The shell is the position, retreating into it is risk
 
 A local-first portfolio decision and review app for macOS. The menu bar panel is for quick quotes and watchlist checks; the main window handles positions, plans, executions, reviews, memory and notifications. The app has no built-in model calls; when AI is needed, Claude Code drives it through the `carapace` CLI with an installable skill. Public quotes only: no broker connection, no order placement, no broker credentials stored.
 
-Current version: **0.1.6** · macOS 13+ · Apple Silicon / Intel
+Current version: **0.1.7** · macOS 13+ · Apple Silicon / Intel
 
 A new empty database starts with no sample data.
 
@@ -39,8 +39,8 @@ xattr -dr com.apple.quarantine /Applications/Carapace.app
 | Market | Quotes | Holdings | Notes |
 |---|---|---|---|
 | A-shares / ETFs / LOFs | Eastmoney (Sina fallback) | Yes | CNY |
-| OTC funds | Sina NAV | Yes | Updated once per trading day, around 20:00 |
-| Gold / CMB accumulated gold | Sina / Shanghai gold conversion | Yes | CNY |
+| OTC funds | Sina NAV | Yes | Updated once per trading day around 20:00; during the day shows the previous NAV, whose P&L counts toward the previous day, not today |
+| Gold / CMB accumulated gold | CMB market center (Shanghai gold conversion fallback) | Yes | CNY; today's P&L uses CMB's 00:00 baseline, marked "estimated" when falling back |
 | Hong Kong stocks | Eastmoney `116.*` | Yes | Stock Connect; priced in HKD, totals converted to CNY |
 | US stocks | Eastmoney `105/106/107.*` | Watch only | USD |
 | Indices | Eastmoney `1.* / 0.*` | Watch only | Panel index strip |

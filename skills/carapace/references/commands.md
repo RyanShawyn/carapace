@@ -228,7 +228,8 @@ carapace search --keyword 示例 --json
 `quotes get` 还支持 `--source eastmoney|sina|cmb|fund`。A 股默认按代码生成东方财富
 secid，港股默认用 `116.<code>`，美股会探测 `105|106|107.<symbol>`；
 需要覆盖时用 `--quote-key`。`search` 返回代码、市场、`instrumentMarket`、`source`、
-`unit`、`quoteKey`、`canHold`、`currency`。
+`unit`、`quoteKey`、`canHold`、`currency`。招行积存金（`cmb`）优先取招行市场中心
+实时买卖价，返回里的 `estimated: true` 表示已回退到沪金99 折算价，引用价格时要说明。
 
 ## 设置与维护
 

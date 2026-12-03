@@ -37,7 +37,20 @@ public enum MarketHours {
     }
 
     public static func isTrading(_ position: Position, at date: Date = Date()) -> Bool {
-        isTrading(position.market, unit: position.unit, at: date)
+        if position.source == .cmb { return isTradingCMB(at: date) }
+        return isTrading(position.market, unit: position.unit, at: date)
+    }
+
+    /// 招行黄金账户/积存金：交易日 09:10–次日 02:00（上金所标的，但报价时段更长）。
+    public static func isTradingCMB(at date: Date = Date()) -> Bool {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = zone
+        let c = cal.dateComponents([.weekday, .hour, .minute], from: date)
+        guard let weekday = c.weekday, let hour = c.hour, let minute = c.minute else { return false }
+        let mins = hour * 60 + minute
+        let daySession = (2...6).contains(weekday) && (550...1439).contains(mins)
+        let earlySession = (3...7).contains(weekday) && (0...120).contains(mins)
+        return daySession || earlySession
     }
 
     /// yyyy-MM-dd（上海时区）

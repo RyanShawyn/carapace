@@ -10,7 +10,7 @@ struct OverviewView: View {
             let f = DateFormatter(); f.dateFormat = "HH:mm:ss"; f.timeZone = MarketHours.zone
             return f.string(from: $0)
         } ?? "—"
-        return "行情 \(time) · 东方财富 / 新浪"
+        return "行情 \(time) · 东方财富 / 新浪 / 招行积存金 / 基金净值"
     }
 
     var body: some View {
@@ -487,7 +487,8 @@ struct OverviewPositionTable: View {
             HStack(spacing: 8) {
                 Text("名称").frame(width: 160, alignment: .leading)
                 Text("现价").frame(width: 66, alignment: .trailing)
-                Text("涨跌").frame(width: 60, alignment: .trailing)
+                Text("昨收").frame(width: 58, alignment: .trailing)
+                Text("涨跌").frame(width: 56, alignment: .trailing)
                 Text("今日盈亏").frame(width: 82, alignment: .trailing)
                 Text("总盈亏").frame(width: 82, alignment: .trailing)
                 Text("持仓").frame(width: 72, alignment: .trailing)
@@ -505,13 +506,26 @@ struct OverviewPositionTable: View {
                             Text(row.position.name).font(.system(size: 12, weight: .semibold))
                             Text(codeLine(row)).font(.system(size: 9.5)).foregroundStyle(Theme.faint)
                         }.frame(width: 160, alignment: .leading)
-                        Text(row.view.quote.map { price($0.price) } ?? "—").frame(width: 66, alignment: .trailing)
+                        quotePriceCell(row.view.quote)
+                        Text(row.view.quote.map { price($0.prevClose) } ?? "—")
+                            .foregroundStyle(Theme.muted)
+                            .frame(width: 58, alignment: .trailing)
                         Text(row.view.quote.map { pct($0.changePct) } ?? "—")
                             .foregroundStyle((row.view.quote?.changePct ?? 0) >= 0 ? Theme.up : Theme.down)
-                            .frame(width: 60, alignment: .trailing)
-                        Text(row.view.todayPnl.map(signedMoney) ?? "—")
-                            .foregroundStyle((row.view.todayPnl ?? 0) >= 0 ? Theme.up : Theme.down)
-                            .frame(width: 82, alignment: .trailing)
+                            .frame(width: 56, alignment: .trailing)
+                        VStack(alignment: .trailing, spacing: 1) {
+                            Text(row.view.todayPnl.map(signedMoney) ?? "—")
+                                .foregroundStyle((row.view.todayPnl ?? 0) >= 0 ? Theme.up : Theme.down)
+                            if let previous = row.view.previousPnl {
+                                Text("前日 \(signedMoney(previous))")
+                                    .font(.system(size: 8.5))
+                                    .foregroundStyle(previous >= 0 ? Theme.up : Theme.down)
+                                    .opacity(0.8)
+                            }
+                        }
+                        .frame(width: 82, alignment: .trailing)
+                        .help(row.view.previousPnl == nil ? ""
+                              : "前一净值日（\(row.view.previousPnlDate ?? "—")）的收益，已计入前一日，不计入今日盈亏")
                         Text(row.view.totalPnl.map(signedMoney) ?? "—")
                             .foregroundStyle((row.view.totalPnl ?? 0) >= 0 ? Theme.up : Theme.down)
                             .frame(width: 82, alignment: .trailing)
@@ -541,6 +555,19 @@ struct OverviewPositionTable: View {
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+    }
+
+    /// 现价 + 估算标记：招行接口不可用时回退到上金所折算价。
+    private func quotePriceCell(_ quote: Quote?) -> some View {
+        HStack(spacing: 2) {
+            Text(quote.map { price($0.price) } ?? "—")
+            if quote?.isEstimated == true {
+                Text("估").font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(Theme.amber)
+                    .help("招行行情不可用，按沪金99 ± 点差估算")
+            }
+        }
+        .frame(width: 66, alignment: .trailing)
     }
 }
 
@@ -768,7 +795,14 @@ struct PositionDetailView: View {
                     .foregroundStyle(Theme.up)
             }
             HStack(spacing: 14) {
-                metric("现价", (view?.quote.map { price($0.price) } ?? "—") + (view?.quote == nil ? "" : suffix))
+                metric("现价", (view?.quote.map {
+                    price($0.price) + ($0.isEstimated ? " 估" : "")
+                } ?? "—") + (view?.quote == nil ? "" : suffix))
+                if let sell = view?.quote?.sellPrice {
+                    metric("卖出价", price(sell) + suffix)
+                }
+                metric("昨收", (view?.quote.map { price($0.prevClose) } ?? "—")
+                       + (view?.quote == nil ? "" : suffix))
                 metric("成本", price(p.avgCost) + suffix)
                 metric("持仓", Fmt.qty(p.quantity, unit: p.unit))
                 metric("市值", (view?.value.map(money) ?? "—") + (view?.value == nil ? "" : suffix))
@@ -776,6 +810,15 @@ struct PositionDetailView: View {
                        tint: (view?.todayPnl ?? 0) >= 0 ? Theme.up : Theme.down)
                 metric("未实现", (view?.totalPnl.map(signedMoney) ?? "—") + (view?.totalPnl == nil ? "" : suffix),
                        tint: (view?.totalPnl ?? 0) >= 0 ? Theme.up : Theme.down)
+            }
+            if let q = view?.quote {
+                Text("\(q.source.displayName) · 行情 \(q.time)\(q.isEstimated ? " · 估算" : "")"
+                     + (q.sellPrice == nil ? "" : " · 持仓按卖出价估值"))
+                    .font(.system(size: 10)).foregroundStyle(Theme.faint)
+            }
+            if let previous = view?.previousPnl {
+                Text("前日净值收益 \(signedMoney(previous))（净值 \(view?.previousPnlDate ?? "—")），已计入前一日，不计入今日盈亏")
+                    .font(.system(size: 10)).foregroundStyle(Theme.muted)
             }
             if p.market != .cn {
                 Text("港股按 HKD 计价；组合市值、盈亏和仓位已按港币汇率折算成 CNY。")
