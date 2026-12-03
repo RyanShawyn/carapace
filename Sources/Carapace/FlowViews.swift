@@ -869,6 +869,68 @@ struct SheetHost: View {
         case .importSheet: ImportWizardView(state: state)
         case .watchEditor(let id): WatchEditorSheet(state: state, watchId: id)
         case .convertWatch(let id): ConvertWatchSheet(state: state, watchId: id)
+        case .cash: CashSheet(state: state)
+        }
+    }
+}
+
+struct CashSheet: View {
+    @ObservedObject var state: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var amount = ""
+    @State private var initial = ""
+    @State private var error = ""
+    @State private var confirmDiscard = false
+
+    private var dirty: Bool { amount != initial }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("现金").font(.system(size: 15, weight: .semibold))
+            Text("人民币余额，单列展示；不计入持仓市值、仓位和盈亏。")
+                .font(.system(size: 10.5)).foregroundStyle(Theme.muted)
+            TextField("金额", text: $amount).textFieldStyle(.roundedBorder)
+            Text("随数据库一起备份。")
+                .font(.system(size: 10)).foregroundStyle(Theme.faint)
+            if !error.isEmpty {
+                Text(error).font(.system(size: 10.5)).foregroundStyle(Theme.amber)
+            }
+            Spacer()
+            HStack {
+                Spacer()
+                Button("取消") {
+                    if dirty { confirmDiscard = true } else { dismiss() }
+                }
+                Button("保存") { save() }.buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(16)
+        .frame(width: 420, height: 220)
+        .discardConfirmation(isDirty: dirty, isPresented: $confirmDiscard)
+        .onAppear {
+            amount = Self.editText(state.cash)
+            initial = amount
+        }
+    }
+
+    private static func editText(_ value: Double) -> String {
+        if abs(value - value.rounded()) < 0.005 { return String(format: "%.0f", value) }
+        return String(format: "%.2f", value)
+    }
+
+    private func save() {
+        let cleaned = amount.replacingOccurrences(of: ",", with: "")
+            .trimmingCharacters(in: .whitespaces)
+        guard let value = Double(cleaned), value.isFinite, value >= 0 else {
+            error = "请输入非负金额"
+            return
+        }
+        do {
+            try state.setCash(value)
+            state.toastText = "现金已更新"
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }

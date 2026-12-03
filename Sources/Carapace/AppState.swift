@@ -111,6 +111,8 @@ struct PanelRow: Identifiable {
 @MainActor
 final class AppState: ObservableObject {
     @Published var portfolio: Portfolio?
+    /// 人民币现金余额，单列展示；不参与持仓市值和仓位。
+    @Published var cash: Double = 0
     @Published var plans: [Int64: Plan] = [:]
     @Published var quotes: [String: Quote] = [:]
     /// 菜单栏指数条：key 为东方财富 secid（如 1.000001）。
@@ -233,6 +235,7 @@ final class AppState: ObservableObject {
         case importSheet
         case watchEditor(Int64?)
         case convertWatch(Int64)
+        case cash
         var id: String {
             switch self {
             case .trade(let id): return "trade-\(id)"
@@ -244,6 +247,7 @@ final class AppState: ObservableObject {
             case .importSheet: return "import"
             case .watchEditor(let id): return "watch-\(id ?? -1)"
             case .convertWatch(let id): return "convert-\(id)"
+            case .cash: return "cash"
             }
         }
     }
@@ -369,9 +373,11 @@ final class AppState: ObservableObject {
                 executed[p.id] = try store.executedLevelPrices(positionId: p.id)
             }
             plans = newPlans
+            let newCash = (try? store.cashBalance()) ?? cash
+            if abs(newCash - cash) > 1e-9 { cash = newCash }
             let built = PortfolioBuilder.build(positions: positions, plans: newPlans,
                                                quotes: quotes, executed: executed,
-                                               hkdRate: hkdRate)
+                                               hkdRate: hkdRate, cash: cash)
             portfolio = built
             rows = makeRows(views: built.views, plans: newPlans, executed: executed)
 
@@ -390,9 +396,15 @@ final class AppState: ObservableObject {
 
     var todayTotal: Double? { portfolio?.todayPnl }
     var totalValue: Double { portfolio?.totalValue ?? 0 }
+    var totalAssets: Double { portfolio?.totalAssets ?? cash }
 
     func weight(_ row: PanelRow) -> Double? {
         row.view.weight.map { $0 * 100 }
+    }
+
+    func setCash(_ value: Double) throws {
+        try store.setCashBalance(value)
+        loadPortfolio()
     }
 
     var iconName: String {
@@ -408,7 +420,11 @@ final class AppState: ObservableObject {
     }
 
     var footerStatus: String {
-        guard !rows.isEmpty else { return "还没有持仓" }
+        guard !rows.isEmpty else {
+            let cashText = abs(cash - cash.rounded()) < 0.005
+                ? Fmt.money(cash) : Fmt.money(cash, digits: 2)
+            return cash > 0 ? "现金 \(cashText) · 还没有持仓" : "还没有持仓"
+        }
         let trading = rows.contains { MarketHours.isTrading($0.position) }
         guard let lastUpdated else { return trading ? "等待行情" : "已收盘 · 打开面板可获取收盘行情" }
         let clock = Self.clock(lastUpdated)

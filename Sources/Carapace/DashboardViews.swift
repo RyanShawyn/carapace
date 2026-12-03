@@ -18,6 +18,7 @@ struct OverviewView: View {
             VStack(alignment: .leading, spacing: 0) {
                 PageHeader("总览", subtitle: subtitle) {
                     HStack(spacing: 7) {
+                        Button("现金") { state.activeSheet = .cash }.controlSize(.small)
                         Button("刷新") { state.refresh() }.controlSize(.small)
                         Button("新建持仓") { state.showIntake = true }
                             .buttonStyle(.borderedProminent).controlSize(.small)
@@ -44,12 +45,12 @@ struct OverviewView: View {
                 .padding(.top, 12)
 
                 SectionTitle(title: "持仓", detail: "\(state.rows.count) 只 · 点击进入详情")
-                if state.rows.isEmpty {
+                if state.rows.isEmpty && state.cash <= 0 {
                     EmptyState(icon: "tray", title: "还没有持仓",
                                detail: "从代码开始，补数量、成本和计划。",
                                actionTitle: "新建第一笔") { state.showIntake = true }
                 } else {
-                    OverviewPositionTable(state: state)
+                    OverviewPositionTable(state: state, showsReturnPct: true, showsCashRow: true)
                 }
                 if state.rows.contains(where: { $0.position.market == .hk }) {
                     Text("港股价格与盈亏按 HKD 显示；总市值、今日盈亏和仓位按港币汇率折算成 CNY。")
@@ -481,19 +482,38 @@ struct PositionsView: View {
 
 struct OverviewPositionTable: View {
     @ObservedObject var state: AppState
+    /// 只在总览打开：持仓 tab 复用同一张表，默认保持原样。
+    var showsReturnPct = false
+    var showsCashRow = false
+
+    private var nameW: CGFloat { showsReturnPct ? 144 : 160 }
+    private var priceW: CGFloat { showsReturnPct ? 60 : 66 }
+    private var prevW: CGFloat { showsReturnPct ? 52 : 58 }
+    private var chgW: CGFloat { showsReturnPct ? 52 : 56 }
+    private var todayW: CGFloat { showsReturnPct ? 72 : 82 }
+    private var pnlW: CGFloat { showsReturnPct ? 72 : 82 }
+    private let returnW: CGFloat = 56
+    private let qtyW: CGFloat = 72
+    private var costW: CGFloat { showsReturnPct ? 56 : 62 }
+    private var posW: CGFloat { showsReturnPct ? 44 : 50 }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text("名称").frame(width: 160, alignment: .leading)
-                Text("现价").frame(width: 66, alignment: .trailing)
-                Text("昨收").frame(width: 58, alignment: .trailing)
-                Text("涨跌").frame(width: 56, alignment: .trailing)
-                Text("今日盈亏").frame(width: 82, alignment: .trailing)
-                Text("总盈亏").frame(width: 82, alignment: .trailing)
-                Text("持仓").frame(width: 72, alignment: .trailing)
-                Text("成本").frame(width: 62, alignment: .trailing)
-                Text("仓位").frame(width: 50, alignment: .trailing)
+                Text("名称").frame(width: nameW, alignment: .leading)
+                Text("现价").frame(width: priceW, alignment: .trailing)
+                Text("昨收").frame(width: prevW, alignment: .trailing)
+                Text("涨跌").frame(width: chgW, alignment: .trailing)
+                Text("今日盈亏").frame(width: todayW, alignment: .trailing)
+                Text("总盈亏").frame(width: pnlW, alignment: .trailing)
+                if showsReturnPct {
+                    Text("收益率")
+                        .frame(width: returnW, alignment: .trailing)
+                        .help("总盈亏 ÷ 成本；招行按卖出价口径")
+                }
+                Text("持仓").frame(width: qtyW, alignment: .trailing)
+                Text("成本").frame(width: costW, alignment: .trailing)
+                Text("仓位").frame(width: posW, alignment: .trailing)
                 Text("下一档").frame(maxWidth: .infinity, alignment: .trailing)
             }
             .font(.system(size: 10)).foregroundStyle(Theme.muted)
@@ -504,17 +524,26 @@ struct OverviewPositionTable: View {
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(row.position.name).font(.system(size: 12, weight: .semibold))
+                                .lineLimit(showsReturnPct ? 1 : nil)
+                                .truncationMode(.tail)
                             Text(codeLine(row)).font(.system(size: 9.5)).foregroundStyle(Theme.faint)
-                        }.frame(width: 160, alignment: .leading)
+                                .lineLimit(showsReturnPct ? 1 : nil)
+                        }.frame(width: nameW, alignment: .leading)
                         quotePriceCell(row.view.quote)
                         Text(row.view.quote.map { price($0.prevClose) } ?? "—")
+                            .lineLimit(showsReturnPct ? 1 : nil)
+                            .minimumScaleFactor(showsReturnPct ? 0.9 : 1)
                             .foregroundStyle(Theme.muted)
-                            .frame(width: 58, alignment: .trailing)
+                            .frame(width: prevW, alignment: .trailing)
                         Text(row.view.quote.map { pct($0.changePct) } ?? "—")
+                            .lineLimit(showsReturnPct ? 1 : nil)
+                            .minimumScaleFactor(showsReturnPct ? 0.85 : 1)
                             .foregroundStyle((row.view.quote?.changePct ?? 0) >= 0 ? Theme.up : Theme.down)
-                            .frame(width: 56, alignment: .trailing)
+                            .frame(width: chgW, alignment: .trailing)
                         VStack(alignment: .trailing, spacing: 1) {
                             Text(row.view.todayPnl.map(signedMoney) ?? "—")
+                                .lineLimit(showsReturnPct ? 1 : nil)
+                                .minimumScaleFactor(showsReturnPct ? 0.85 : 1)
                                 .foregroundStyle((row.view.todayPnl ?? 0) >= 0 ? Theme.up : Theme.down)
                             if let previous = row.view.previousPnl {
                                 Text("前日 \(signedMoney(previous))")
@@ -523,17 +552,34 @@ struct OverviewPositionTable: View {
                                     .opacity(0.8)
                             }
                         }
-                        .frame(width: 82, alignment: .trailing)
+                        .frame(width: todayW, alignment: .trailing)
                         .help(row.view.previousPnl == nil ? ""
                               : "前一净值日（\(row.view.previousPnlDate ?? "—")）的收益，已计入前一日，不计入今日盈亏")
                         Text(row.view.totalPnl.map(signedMoney) ?? "—")
+                            .lineLimit(showsReturnPct ? 1 : nil)
+                            .minimumScaleFactor(showsReturnPct ? 0.85 : 1)
                             .foregroundStyle((row.view.totalPnl ?? 0) >= 0 ? Theme.up : Theme.down)
-                            .frame(width: 82, alignment: .trailing)
+                            .frame(width: pnlW, alignment: .trailing)
+                        if showsReturnPct {
+                            Text(row.view.returnPct.map { pct($0) } ?? "—")
+                                .foregroundStyle(row.view.returnPct.map {
+                                    $0 >= 0 ? Theme.up : Theme.down
+                                } ?? Theme.muted)
+                                .frame(width: returnW, alignment: .trailing)
+                                .lineLimit(1).minimumScaleFactor(0.85)
+                        }
                         Text(Fmt.qty(row.position.quantity, unit: row.position.unit))
-                            .frame(width: 72, alignment: .trailing)
-                        Text(price(row.position.avgCost)).frame(width: 62, alignment: .trailing)
+                            .lineLimit(showsReturnPct ? 1 : nil)
+                            .minimumScaleFactor(showsReturnPct ? 0.8 : 1)
+                            .frame(width: qtyW, alignment: .trailing)
+                        Text(price(row.position.avgCost))
+                            .lineLimit(showsReturnPct ? 1 : nil)
+                            .minimumScaleFactor(showsReturnPct ? 0.85 : 1)
+                            .frame(width: costW, alignment: .trailing)
                         Text(row.view.weight.map { pct($0 * 100) } ?? "—")
-                            .foregroundStyle(Theme.muted).frame(width: 50, alignment: .trailing)
+                            .lineLimit(showsReturnPct ? 1 : nil)
+                            .minimumScaleFactor(showsReturnPct ? 0.85 : 1)
+                            .foregroundStyle(Theme.muted).frame(width: posW, alignment: .trailing)
                         Text(positionNextText(row))
                             .foregroundStyle(row.hit != nil ? Theme.accent : Theme.muted)
                             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -551,23 +597,70 @@ struct OverviewPositionTable: View {
                 }
                 Divider()
             }
+            if showsCashRow {
+                Button { state.activeSheet = .cash } label: {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("现金").font(.system(size: 12, weight: .semibold))
+                            Text("CNY · 不计入仓位").font(.system(size: 9.5))
+                                .foregroundStyle(Theme.faint)
+                        }.frame(width: nameW, alignment: .leading)
+                        cashDash(priceW)
+                        cashDash(prevW)
+                        cashDash(chgW)
+                        cashDash(todayW)
+                        cashDash(pnlW)
+                        if showsReturnPct {
+                            cashDash(returnW)
+                        }
+                        Text(cashText(state.cash))
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                            .frame(width: qtyW, alignment: .trailing)
+                        cashDash(costW)
+                        cashDash(posW)
+                        Text("编辑…")
+                            .foregroundStyle(Theme.accent)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .font(.system(size: 11.5)).monospacedDigit()
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button("编辑现金…") { state.activeSheet = .cash }
+                }
+                Divider()
+            }
         }
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
     }
 
+    private func cashDash(_ width: CGFloat) -> some View {
+        Text("—").foregroundStyle(Theme.muted)
+            .frame(width: width, alignment: .trailing)
+    }
+
+    private func cashText(_ value: Double) -> String {
+        if abs(value - value.rounded()) < 0.005 { return money(value.rounded()) }
+        return Fmt.money(value, digits: 2)
+    }
+
     /// 现价 + 估算标记：招行接口不可用时回退到上金所折算价。
     private func quotePriceCell(_ quote: Quote?) -> some View {
         HStack(spacing: 2) {
             Text(quote.map { price($0.price) } ?? "—")
+                .lineLimit(showsReturnPct ? 1 : nil)
+                .minimumScaleFactor(showsReturnPct ? 0.8 : 1)
             if quote?.isEstimated == true {
                 Text("估").font(.system(size: 8, weight: .bold))
                     .foregroundStyle(Theme.amber)
                     .help("招行行情不可用，按沪金99 ± 点差估算")
             }
         }
-        .frame(width: 66, alignment: .trailing)
+        .frame(width: priceW, alignment: .trailing)
     }
 }
 

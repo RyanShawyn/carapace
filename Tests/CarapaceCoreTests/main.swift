@@ -349,6 +349,7 @@ do {
     check(abs((portfolio.todayPnl ?? 0) - 850) < 0.01, "港股今日盈亏折算")
     check(abs((portfolio.totalPnl ?? 0) - 1_700) < 0.01, "港股未实现盈亏折算")
     check(abs((portfolio.views[0].weight ?? 0) - 1) < 0.0001, "港股仓位按折算市值")
+    check(abs((portfolio.views[0].returnPct ?? 0) - 5) < 0.0001, "港股收益率不受汇率影响")
 
 // MARK: - 基金今日盈亏口径
 
@@ -581,6 +582,54 @@ do {
     check(try !store.tableExists("ai_providers"), "迁移删除旧 AI 表")
     check(FileManager.default.fileExists(atPath: path + ".7-backup"), "迁移前生成备份")
 } catch { failures.append("migration: \(error)") }
+
+// MARK: - 收益率与现金
+
+do {
+    let p = Position(id: 200, code: "000001", name: "示例股份", source: .eastmoney,
+                     unit: .share, quantity: 100, avgCost: 10, status: .open,
+                     openedAt: "2026-01-01")
+    let up = Quote(code: "000001", name: "示例股份", price: 12, prevClose: 11,
+                   time: "2026-12-03 10:00:00", source: .eastmoney)
+    let upPort = PortfolioBuilder.build(positions: [p], plans: [:],
+                                        quotes: ["000001": up], executed: [:],
+                                        cash: 10_000)
+    check(abs((upPort.views[0].returnPct ?? 0) - 20) < 0.0001, "收益率正收益")
+    check(abs(upPort.totalValue - 1200) < 0.01, "现金不改变持仓市值")
+    check(abs(upPort.totalAssets - 11_200) < 0.01, "总资产 = 持仓 + 现金")
+    check(abs((upPort.views[0].weight ?? 0) - 1) < 0.0001, "现金不改变仓位")
+    check(abs((upPort.todayPnl ?? 0) - 100) < 0.01, "现金不改变今日盈亏")
+
+    let down = Quote(code: "000001", name: "示例股份", price: 8, prevClose: 9,
+                     time: "2026-12-03 10:00:00", source: .eastmoney)
+    let downPort = PortfolioBuilder.build(positions: [p], plans: [:],
+                                          quotes: ["000001": down], executed: [:])
+    check(abs((downPort.views[0].returnPct ?? 0) + 20) < 0.0001, "收益率负收益")
+
+    let noQuote = PortfolioBuilder.build(positions: [p], plans: [:], quotes: [:], executed: [:])
+    check(noQuote.views[0].returnPct == nil, "无行情收益率为 nil")
+    check(noQuote.totalAssets == 0, "无行情时总资产为现金")
+
+    var zeroCost = p
+    zeroCost.avgCost = 0
+    let zeroPort = PortfolioBuilder.build(positions: [zeroCost], plans: [:],
+                                          quotes: ["000001": up], executed: [:])
+    check(zeroPort.views[0].returnPct == nil, "成本为 0 收益率为 nil")
+}
+
+do {
+    let (store, directory) = try fixture()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    check(try store.cashBalance() == 0, "现金默认 0")
+    try store.setCashBalance(10_000)
+    check(abs(try store.cashBalance() - 10_000) < 0.001, "现金写入读回")
+    try store.setCashBalance(10_000.55)
+    check(abs(try store.cashBalance() - 10_000.55) < 0.001, "现金保留分")
+    expectError("负现金被拒绝") { try store.setCashBalance(-1) }
+    expectError("NaN 现金被拒绝") { try store.setCashBalance(.nan) }
+    let reopened = try Store(path: directory.appendingPathComponent("store.sqlite3").path)
+    check(abs(try reopened.cashBalance() - 10_000.55) < 0.001, "现金随数据库持久化")
+} catch { failures.append("cash: \(error)") }
 
 if failures.isEmpty { print("CORE TESTS PASS \(checks) checks") }
 else {

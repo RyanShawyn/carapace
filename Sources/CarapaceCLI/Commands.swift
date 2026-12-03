@@ -103,8 +103,10 @@ private func portfolio(args: CLIArgs, store: Store) async throws -> [String: Any
         QuoteService.shared.cmbSpread = CarapaceDefaults.cmbSpread
         quotes = (try? await QuoteService.shared.fetch(positions: positions, force: args.bool("refresh"))) ?? [:]
     }
+    let cash = try store.cashBalance()
     let built = PortfolioBuilder.build(positions: positions, plans: plans, quotes: quotes,
-                                       executed: executed, hkdRate: CarapaceDefaults.hkdRate)
+                                       executed: executed, hkdRate: CarapaceDefaults.hkdRate,
+                                       cash: cash)
     var rows: [[String: Any]] = []
     for view in built.views {
         var row = positionDict(view.position)
@@ -121,6 +123,8 @@ private func portfolio(args: CLIArgs, store: Store) async throws -> [String: Any
     var data: [String: Any] = [
         "currency": "CNY",
         "totalValue": built.totalValue,
+        "cash": built.cash,
+        "totalAssets": built.totalAssets,
         "totalCost": built.totalCost,
         "hasCompleteValuation": built.hasCompleteValuation,
         "positions": rows

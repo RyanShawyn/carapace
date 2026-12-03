@@ -38,6 +38,12 @@ public struct PositionView: Identifiable, Sendable {
     }
 
     public var price: Double? { quote?.price }
+
+    /// 未实现收益率（百分点）。无行情或成本为 0 时为 nil。
+    public var returnPct: Double? {
+        guard let totalPnl, position.costValue > 0 else { return nil }
+        return totalPnl / position.costValue * 100
+    }
 }
 
 public struct Portfolio: Sendable {
@@ -47,12 +53,17 @@ public struct Portfolio: Sendable {
     public var totalPnl: Double?
     public var todayPnl: Double?
     public var hasCompleteValuation: Bool
+    /// 现金余额（CNY），只单列展示；不计入持仓市值、权重和盈亏。
+    public var cash: Double = 0
+    /// 持仓市值 + 现金。
+    public var totalAssets: Double { totalValue + cash }
 }
 
 public enum PortfolioBuilder {
     public static func build(positions: [Position], plans: [Int64: Plan],
                              quotes: [String: Quote], executed: [Int64: Set<String>],
-                             hkdRate: Double = 1) -> Portfolio {
+                             hkdRate: Double = 1, cash: Double = 0) -> Portfolio {
+        let safeCash = cash.isFinite && cash > 0 ? cash : 0
         var views = positions.map { p in
             let quote = quotes[p.quoteCode]
             let rate = p.market == .hk ? max(0.01, hkdRate) : 1
@@ -96,7 +107,7 @@ public enum PortfolioBuilder {
         return Portfolio(views: views, totalValue: totalValue, totalCost: totalCost,
                          totalPnl: complete ? views.reduce(0.0) { $0 + ($1.totalPnl ?? 0) * $1.fxRate } : nil,
                          todayPnl: complete ? views.reduce(0.0) { $0 + ($1.todayPnl ?? 0) * $1.fxRate } : nil,
-                         hasCompleteValuation: complete)
+                         hasCompleteValuation: complete, cash: safeCash)
     }
 
     public static func nextLevel(plan: Plan?, price: Double, done: Set<String>,

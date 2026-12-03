@@ -36,6 +36,9 @@ carapace portfolio --no-quotes --json
 carapace portfolio --refresh --json
 ```
 
+`portfolio` 顶层 `totalValue` 只含持仓市值，`cash` 是人民币现金余额，
+`totalAssets = totalValue + cash`；`weight` 仍按持仓市值计算，现金不参与仓位。
+
 ## 持仓
 
 ```bash

@@ -28,7 +28,8 @@ struct PanelView: View {
     /// 持仓区最大高度；超过后滚动，避免把面板顶出屏幕。
     private var listHeight: CGFloat {
         let expanded: CGFloat = state.expanded == nil ? 0 : 140
-        let rows = CGFloat(state.rows.count) * 46 + expanded
+        let cash: CGFloat = state.cash > 0 ? 38 : 0
+        let rows = CGFloat(state.rows.count) * 46 + expanded + cash
         // 观察行有两行（关注价/备注），比持仓行高一些。
         let watches = state.watchRows.isEmpty
             ? 0 : CGFloat(state.watchRows.count) * 52 + 24
@@ -38,11 +39,11 @@ struct PanelView: View {
     var body: some View {
         VStack(spacing: 0) {
             UpdateBannerHost(updater: state.updater, compact: true)
-            if !state.rows.isEmpty {
+            if !state.rows.isEmpty || state.cash > 0 {
                 header
                 Divider().opacity(0.55)
             }
-            if state.rows.isEmpty && state.watchRows.isEmpty {
+            if state.rows.isEmpty && state.watchRows.isEmpty && state.cash <= 0 {
                 emptyState
             } else {
                 ScrollView(.vertical, showsIndicators: true) {
@@ -52,6 +53,10 @@ struct PanelView: View {
                             if state.expanded == row.id {
                                 planView(row)
                             }
+                            Divider().opacity(0.55)
+                        }
+                        if state.cash > 0 {
+                            cashRow
                             Divider().opacity(0.55)
                         }
                         if !state.watchRows.isEmpty {
@@ -251,6 +256,49 @@ struct PanelView: View {
         if let hit = row.hit { return "\(hit.kind == .buy ? "买" : "卖") \(Fmt.level(hit.price)) ✓" }
         if let next = row.next { return "\(next.kind == .buy ? "买" : "卖") \(Fmt.level(next.price))" }
         return "—"
+    }
+
+    /// 现金只读行：金额放在持仓列，点一下打开主窗口编辑。
+    private var cashRow: some View {
+        HStack(spacing: gap) {
+            HStack(spacing: 3) {
+                Text("现金").font(.system(size: 13, weight: .semibold))
+                Text("CNY").font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(Theme.faint)
+            }
+            .frame(width: nameW, alignment: .leading)
+
+            Text("—").font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.tertiary).frame(width: priceW)
+            Text("—").font(.system(size: 11.5))
+                .foregroundStyle(.tertiary).frame(width: chgW)
+            Text("—").font(.system(size: 12.5))
+                .foregroundStyle(.tertiary).frame(width: pnlW)
+            Text(cashCompact(state.cash))
+                .font(.system(size: 12.5, weight: .semibold))
+                .lineLimit(1).minimumScaleFactor(0.75)
+                .frame(width: qtyW)
+                .help(Fmt.money(state.cash, digits: 2))
+            Text("—").font(.system(size: 12.5))
+                .foregroundStyle(.tertiary).frame(width: costW)
+            Text("—").font(.system(size: 12))
+                .foregroundStyle(.tertiary).frame(width: posW)
+            Text("—").font(.system(size: 12.5))
+                .foregroundStyle(.tertiary).frame(width: nextW)
+        }
+        .monospacedDigit()
+        .padding(.horizontal, pad)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { onOpenApp?() }
+        .help("现金 \(Fmt.money(state.cash, digits: 2)) 元，主窗口可编辑")
+    }
+
+    private func cashCompact(_ value: Double) -> String {
+        if value >= 10000 { return Fmt.wan(value) }
+        return abs(value - value.rounded()) < 0.005 ? Fmt.money(value)
+            : Fmt.money(value, digits: 2)
     }
 
     // MARK: - Watch list

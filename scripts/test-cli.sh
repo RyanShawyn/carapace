@@ -129,6 +129,19 @@ expect_ok "$OUT"
 OUT="$("$BIN" settings get --key hkdRate --json)"
 expect_ok "$OUT"
 
+echo "== portfolio cash"
+OUT="$("$BIN" portfolio --no-quotes --json)"
+expect_ok "$OUT"
+expect_json "$OUT" "data.cash" "0"
+python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; assert abs(d["totalAssets"] - (d["totalValue"] + d["cash"])) < 1e-9, d' <<<"$OUT" \
+  || fail "totalAssets 应等于 totalValue + cash"
+sqlite3 "$CARAPACE_DB" "INSERT INTO meta(key,value) VALUES('cashCNYMinor','1234567') ON CONFLICT(key) DO UPDATE SET value=excluded.value;"
+OUT="$("$BIN" portfolio --no-quotes --json)"
+expect_ok "$OUT"
+expect_json "$OUT" "data.cash" "12345.67"
+python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; assert abs(d["totalAssets"] - (d["totalValue"] + d["cash"])) < 1e-9, d' <<<"$OUT" \
+  || fail "读取持久化现金后 totalAssets 口径"
+
 echo "== import"
 OUT="$("$BIN" accounts add --broker 测试券商 --name 测试账户 --default --json)"
 expect_ok "$OUT"

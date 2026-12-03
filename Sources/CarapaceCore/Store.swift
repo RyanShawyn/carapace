@@ -519,6 +519,23 @@ public final class Store: @unchecked Sendable {
         }
     }
 
+    /// 现金余额（CNY）。按整数分存 meta，避免浮点累计误差。
+    public func cashBalance() throws -> Double {
+        guard let raw = try meta("cashCNYMinor"),
+              let minor = Int64(raw), minor >= 0 else { return 0 }
+        return Double(minor) / 100
+    }
+
+    public func setCashBalance(_ value: Double) throws {
+        guard value.isFinite, value >= 0 else {
+            throw StoreError.validation("现金必须是非负数字")
+        }
+        guard value <= 1_000_000_000_000 else {
+            throw StoreError.validation("现金金额不能超过 1 万亿元")
+        }
+        try setMeta("cashCNYMinor", String(Int64((value * 100).rounded())))
+    }
+
     public func dataVersion() throws -> Int32 {
         return try read {
             let stmt = try prepare("PRAGMA data_version;")

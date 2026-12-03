@@ -76,6 +76,27 @@ expect_json "$OUT" "data.dry_run" "False"
 expect_json "$OUT" "data.code" "000000"
 PID="$(printf '%s' "$OUT" | json_field data.id)"
 
+echo "== portfolio cash envelope"
+OUT="$("$BIN" portfolio --no-quotes --json)"
+expect_json "$OUT" "ok" "True"
+expect_json "$OUT" "data.cash" "0"
+expect_json "$OUT" "data.currency" "CNY"
+python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)["data"]
+assert "cash" in d and "totalAssets" in d, d
+assert abs(d["totalAssets"] - (d["totalValue"] + d["cash"])) < 1e-9, d
+' <<<"$OUT"
+sqlite3 "$CARAPACE_DB" "INSERT INTO meta(key,value) VALUES('cashCNYMinor','1000050') ON CONFLICT(key) DO UPDATE SET value=excluded.value;"
+OUT="$("$BIN" portfolio --no-quotes --json)"
+expect_json "$OUT" "ok" "True"
+expect_json "$OUT" "data.cash" "10000.5"
+python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)["data"]
+assert abs(d["totalAssets"] - (d["totalValue"] + d["cash"])) < 1e-9, d
+' <<<"$OUT"
+
 echo "== request-id idempotency"
 OUT="$("$BIN" trades record --position "$PID" --side buy --quantity 100 --price 10 \
   --request-id skill-contract-trade --json)"

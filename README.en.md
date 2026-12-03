@@ -6,7 +6,7 @@ A turtle in your menu bar. The shell is the position, retreating into it is risk
 
 A local-first portfolio decision and review app for macOS. The menu bar panel is for quick quotes and watchlist checks; the main window handles positions, plans, executions, reviews, memory and notifications. The app has no built-in model calls; when AI is needed, Claude Code drives it through the `carapace` CLI with an installable skill. Public quotes only: no broker connection, no order placement, no broker credentials stored.
 
-Current version: **0.1.7** · macOS 13+ · Apple Silicon / Intel
+Current version: **0.1.8** · macOS 13+ · Apple Silicon / Intel
 
 A new empty database starts with no sample data.
 
@@ -27,6 +27,7 @@ xattr -dr com.apple.quarantine /Applications/Carapace.app
 - **Symbol search**: type a code, name or pinyin and pick a result; code, name and market are filled automatically.
 - **Watchlist**: track things you intend to buy but do not own. Set a watch price and buy levels, get alerts when they are reached, keep a watch item after clearing a position, and convert it to a holding automatically when a matching buy is recorded or imported.
 - **Markets**: A-shares, ETFs/LOFs, OTC funds, gold / CMB accumulated gold, Hong Kong stocks, US stocks and indices.
+- **Overview returns and cash**: the holdings table adds a return % column (total P&L ÷ cost); cash is listed separately in the overview and menu-bar panel, editable from the overview, and included in database backups.
 - **Hong Kong holdings**: Stock Connect names are priced in HKD; portfolio value, P&L and weights are converted to CNY at the HKD/CNY rate. The rate is fetched from `133.HKDCNH` and can be overridden in Settings.
 - **Plans and alerts**: buy / sell / stop levels, level execution and plan versions. Watchlist plans only allow buy levels.
 - **External agents**: no bundled model. Claude Code reads, writes and drafts through the `carapace` CLI; the rules live in `skills/carapace`.
