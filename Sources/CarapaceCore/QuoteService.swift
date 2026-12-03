@@ -382,7 +382,7 @@ public final class QuoteService: @unchecked Sendable {
         let base = try await fetchSina(codes: ["AU9999"])
         guard let gold = base["AU9999"] else { throw QuoteError.empty("AU9999") }
         let sell = max(0, gold.price - cmbSpread / 2)
-        let prevSell = cmbDayBaseline(current: sell)
+        let prevSell = cmbDayBaseline(current: sell, tradeAt: Self.cmbQuoteTime(gold.time))
         var out: [String: Quote] = [:]
         // 只有黄金标的能套折算价，别的代码一律不返回。
         for code in codes where code.uppercased().contains("AU") {
@@ -404,27 +404,97 @@ public final class QuoteService: @unchecked Sendable {
                      sellPrice: max(0, base.price - half), prevSellPrice: prevSell)
     }
 
-    /// 招行口径的当日基准：跨日时沿用上一段行情的最后一笔（夜盘连续到 02:00，约等于 00:00 价）。
-    /// 当天首次取价前没有任何记录时，退化用当前价，今日收益从 0 开始。
-    private func cmbDayBaseline(current: Double) -> Double {
+    /// 招行口径的当日基准（卖出端）。
+    ///
+    /// 招行「今日收益」从当日 00:00 起算，但上金所夜盘在零点附近可能长时间没有成交，
+    /// 行情源的「现价」会停在零点前最后一笔。这时不能把旧价当成零点价：
+    /// 零点后还没出现新成交就先不锁定，等第一笔真实成交再定基准；如果零点前最后一笔
+    /// 离零点比第一笔新成交更近，则沿用那一笔。周末/长假没有可比的新成交，沿用节前最后价。
+    private func cmbDayBaseline(current: Double, tradeAt: Date?, now: Date = Date()) -> Double {
         let defaults = CarapaceDefaults.store
-        let day = Self.cmbDayKey(Date())
-        var baseline = defaults.object(forKey: "cmbDayOpen:\(day)") as? Double
-        if baseline == nil {
-            baseline = defaults.object(forKey: "cmbLastPrice") as? Double
+        let day = Self.cmbDayKey(now)
+        let dayKey = "cmbDayOpen:\(day)"
+
+        if let stored = defaults.object(forKey: dayKey) as? Double {
+            recordCMBLast(current: current, at: tradeAt, defaults: defaults)
+            pruneCMBDayKeys(defaults: defaults, now: now)
+            return stored
         }
+
+        let lastSell = defaults.object(forKey: "cmbLastPrice") as? Double
+        let lastAt = (defaults.object(forKey: "cmbLastTradeAt") as? Double)
+            .map { Date(timeIntervalSince1970: $0) }
+        let result = Self.chooseCMBDayBaseline(
+            currentSell: current, currentAt: tradeAt,
+            dayStart: Self.cmbDayStart(now),
+            lastSell: lastSell, lastAt: lastAt)
+        if result.finalized {
+            defaults.set(result.baseline, forKey: dayKey)
+        }
+        recordCMBLast(current: current, at: tradeAt, defaults: defaults)
+        pruneCMBDayKeys(defaults: defaults, now: now)
+        return result.baseline
+    }
+
+    /// 选择新一天的基准（卖出端）。
+    /// - `finalized == false` 表示行情还停在零点前，先返回当前价占位，下一笔再定。
+    public static func chooseCMBDayBaseline(currentSell: Double, currentAt: Date?,
+                                            dayStart: Date, lastSell: Double?,
+                                            lastAt: Date?) -> (baseline: Double, finalized: Bool) {
+        guard let currentAt else {
+            // 行情时间不可用：保持旧行为，用上一次看到的价格。
+            return (lastSell ?? currentSell, true)
+        }
+        if currentAt < dayStart {
+            // 零点后还没有一笔真实成交，不能把零点前的旧价锁成今日基准。
+            return (currentSell, false)
+        }
+        let after = currentAt.timeIntervalSince(dayStart)
+        if let lastSell, let lastAt, lastAt < dayStart {
+            let before = dayStart.timeIntervalSince(lastAt)
+            // 周末/长假：期间没有可比的新行情，节前最后一笔就是当天的起点。
+            if before >= 18 * 3600 {
+                return (lastSell, true)
+            }
+            // 零点前最后一笔比零点后第一笔更靠近零点，用它。
+            if before <= 3600, before <= after {
+                return (lastSell, true)
+            }
+        }
+        return (currentSell, true)
+    }
+
+    private func recordCMBLast(current: Double, at tradeAt: Date?, defaults: UserDefaults) {
         defaults.set(current, forKey: "cmbLastPrice")
-        if defaults.object(forKey: "cmbDayOpen:\(day)") == nil, let baseline {
-            defaults.set(baseline, forKey: "cmbDayOpen:\(day)")
+        if let tradeAt {
+            defaults.set(tradeAt.timeIntervalSince1970, forKey: "cmbLastTradeAt")
         }
-        // 只保留最近 7 天的基准，避免键无限累积。
+    }
+
+    /// 只保留最近 7 天的基准，避免键无限累积。
+    private func pruneCMBDayKeys(defaults: UserDefaults, now: Date) {
         let prefix = "cmbDayOpen:"
-        let cutoff = Self.cmbDayKey(Date().addingTimeInterval(-7 * 86_400))
+        let cutoff = Self.cmbDayKey(now.addingTimeInterval(-7 * 86_400))
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
             let value = String(key.dropFirst(prefix.count))
             if value < cutoff { defaults.removeObject(forKey: key) }
         }
-        return baseline ?? current
+    }
+
+    private static func cmbDayStart(_ date: Date) -> Date {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = MarketHours.zone
+        return cal.startOfDay(for: date)
+    }
+
+    /// 行情源时间戳：上海时区 `yyyy-MM-dd HH:mm:ss`。
+    private static func cmbQuoteTime(_ stamp: String) -> Date? {
+        guard stamp.count >= 19 else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = MarketHours.zone
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return f.date(from: stamp)
     }
 
     private static func cmbDayKey(_ date: Date) -> String {

@@ -227,6 +227,60 @@ do {
     check(abs(zero.change) < 0.0001, "基准等于昨收时涨跌为 0")
 }
 
+// MARK: - 招行积存金零点基准
+
+do {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.timeZone = MarketHours.zone
+    f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+    func t(_ s: String) -> Date { f.date(from: s)! }
+    let dayStart = t("2026-12-03 00:00:00")
+
+    // 零点后行情仍停在零点前的最后一笔：先不锁定，返回当前价占位。
+    let stale = QuoteService.chooseCMBDayBaseline(
+        currentSell: 800.0, currentAt: t("2026-12-02 23:29:00"),
+        dayStart: dayStart, lastSell: 800.0, lastAt: t("2026-12-02 23:29:00"))
+    check(!stale.finalized && abs(stale.baseline - 800.0) < 0.0001,
+          "零点后仍无新成交时不锁定基准")
+
+    // 00:11 第一笔成交离零点比 23:29 更近：用它。
+    let fresh = QuoteService.chooseCMBDayBaseline(
+        currentSell: 790.0, currentAt: t("2026-12-03 00:11:00"),
+        dayStart: dayStart, lastSell: 800.0, lastAt: t("2026-12-02 23:29:00"))
+    check(fresh.finalized && abs(fresh.baseline - 790.0) < 0.0001,
+          "零点后第一笔成交离零点更近时用它")
+
+    // 23:59:50 比 00:00:30 更靠近零点：沿用零点前那笔。
+    let near = QuoteService.chooseCMBDayBaseline(
+        currentSell: 791.0, currentAt: t("2026-12-03 00:00:30"),
+        dayStart: dayStart, lastSell: 792.0, lastAt: t("2026-12-02 23:59:50"))
+    check(near.finalized && abs(near.baseline - 792.0) < 0.0001,
+          "零点前最后一笔更近时用它")
+
+    // 错过夜盘且零点前旧价离零点太远：用早盘第一笔。
+    let missed = QuoteService.chooseCMBDayBaseline(
+        currentSell: 800.0, currentAt: t("2026-12-03 09:05:00"),
+        dayStart: dayStart, lastSell: 780.0, lastAt: t("2026-12-02 18:00:00"))
+    check(missed.finalized && abs(missed.baseline - 800.0) < 0.0001,
+          "错过夜盘且旧价离零点太远时用早盘第一笔")
+
+    // 周末/长假期间没有新行情：沿用节前最后一笔。
+    let weekend = QuoteService.chooseCMBDayBaseline(
+        currentSell: 800.0, currentAt: t("2026-12-07 09:01:00"),
+        dayStart: t("2026-12-07 00:00:00"),
+        lastSell: 790.0, lastAt: t("2026-12-05 02:30:00"))
+    check(weekend.finalized && abs(weekend.baseline - 790.0) < 0.0001,
+          "周末/长假沿用节前最后一笔")
+
+    // 行情时间不可用：沿用上次价格。
+    let unknown = QuoteService.chooseCMBDayBaseline(
+        currentSell: 800.0, currentAt: nil,
+        dayStart: dayStart, lastSell: 790.0, lastAt: t("2026-12-02 23:29:00"))
+    check(unknown.finalized && abs(unknown.baseline - 790.0) < 0.0001,
+          "行情时间不可用时沿用上次价格")
+}
+
 // MARK: - HK valuation
 
     let hk = Position(id: 99, code: "00700", name: "腾讯控股", source: .eastmoney,
@@ -243,6 +297,29 @@ do {
     check(abs((portfolio.todayPnl ?? 0) - 850) < 0.01, "港股今日盈亏折算")
     check(abs((portfolio.totalPnl ?? 0) - 1_700) < 0.01, "港股未实现盈亏折算")
     check(abs((portfolio.views[0].weight ?? 0) - 1) < 0.0001, "港股仓位按折算市值")
+
+// MARK: - 基金今日盈亏口径
+
+do {
+    let fund = Position(id: 100, code: "000001", name: "示例债券", source: .fund,
+                        unit: .fund, quantity: 1000, avgCost: 1.0, status: .open,
+                        openedAt: "2026-01-01", market: .cn)
+    let yesterday = MarketHours.dateString(Date().addingTimeInterval(-86_400))
+    let previous = Quote(code: "000001", name: "示例债券", price: 1.05, prevClose: 1.0,
+                         time: "\(yesterday) 20:00:00", source: .fund)
+    let prevPortfolio = PortfolioBuilder.build(positions: [fund], plans: [:],
+                                               quotes: ["000001": previous], executed: [:])
+    check(abs((prevPortfolio.views[0].value ?? 0) - 1050) < 0.01, "基金按前一日净值估值")
+    check(abs((prevPortfolio.views[0].todayPnl ?? -1)) < 0.01, "前一日净值不计入今日盈亏")
+    check(abs((prevPortfolio.views[0].totalPnl ?? 0) - 50) < 0.01, "基金总盈亏照常计算")
+
+    let today = MarketHours.dateString()
+    let current = Quote(code: "000001", name: "示例债券", price: 1.05, prevClose: 1.0,
+                        time: "\(today) 20:00:00", source: .fund)
+    let todayPortfolio = PortfolioBuilder.build(positions: [fund], plans: [:],
+                                                quotes: ["000001": current], executed: [:])
+    check(abs((todayPortfolio.views[0].todayPnl ?? 0) - 50) < 0.01, "当日净值计入今日盈亏")
+}
 
 // MARK: - v8 migration and agent writes
 
