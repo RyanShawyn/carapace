@@ -203,15 +203,18 @@ struct PanelView: View {
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(color(for: row.view.quote.map { _ in row.view.todayPnl ?? 0 }))
                 if let previous = row.view.previousPnl {
-                    Text("前日 \(Fmt.signedMoney(previous))")
+                    let day = row.view.previousPnlDate.map { String($0.suffix(5)) } ?? ""
+                    Text("\(day) \(Fmt.signedMoney(previous))")
                         .font(.system(size: 8.5))
                         .foregroundStyle(color(for: previous))
                         .opacity(0.8)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
             }
             .frame(width: pnlW)
             .help(row.view.previousPnl == nil ? ""
-                  : "前一净值日（\(row.view.previousPnlDate ?? "—")）的收益，已计入前一日，不计入今日盈亏")
+                  : "上一净值日（\(row.view.previousPnlDate ?? "—")）的收益，已计入该净值日，不计入今日盈亏")
 
             Text(Fmt.money(row.position.quantity,
                            digits: row.position.unit.digits))

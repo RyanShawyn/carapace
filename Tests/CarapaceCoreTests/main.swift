@@ -374,7 +374,7 @@ do {
     let todayPortfolio = PortfolioBuilder.build(positions: [fund], plans: [:],
                                                 quotes: ["000001": current], executed: [:])
     check(abs((todayPortfolio.views[0].todayPnl ?? 0) - 50) < 0.01, "当日净值计入今日盈亏")
-    check(todayPortfolio.views[0].previousPnl == nil, "当日净值不再重复展示前日收益")
+    check(todayPortfolio.views[0].previousPnl == nil, "当日净值不再重复展示上一净值日收益")
 }
 
 // MARK: - v8 migration and agent writes

@@ -546,15 +546,18 @@ struct OverviewPositionTable: View {
                                 .minimumScaleFactor(showsReturnPct ? 0.85 : 1)
                                 .foregroundStyle((row.view.todayPnl ?? 0) >= 0 ? Theme.up : Theme.down)
                             if let previous = row.view.previousPnl {
-                                Text("前日 \(signedMoney(previous))")
+                                let day = row.view.previousPnlDate.map { String($0.suffix(5)) } ?? ""
+                                Text("\(day) \(signedMoney(previous))")
                                     .font(.system(size: 8.5))
                                     .foregroundStyle(previous >= 0 ? Theme.up : Theme.down)
                                     .opacity(0.8)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
                             }
                         }
                         .frame(width: todayW, alignment: .trailing)
                         .help(row.view.previousPnl == nil ? ""
-                              : "前一净值日（\(row.view.previousPnlDate ?? "—")）的收益，已计入前一日，不计入今日盈亏")
+                              : "上一净值日（\(row.view.previousPnlDate ?? "—")）的收益，已计入该净值日，不计入今日盈亏")
                         Text(row.view.totalPnl.map(signedMoney) ?? "—")
                             .lineLimit(showsReturnPct ? 1 : nil)
                             .minimumScaleFactor(showsReturnPct ? 0.85 : 1)
@@ -914,7 +917,7 @@ struct PositionDetailView: View {
                     .font(.system(size: 10)).foregroundStyle(Theme.faint)
             }
             if let previous = view?.previousPnl {
-                Text("前日净值收益 \(signedMoney(previous))（净值 \(view?.previousPnlDate ?? "—")），已计入前一日，不计入今日盈亏")
+                Text("上一净值日 \(view?.previousPnlDate ?? "—") 的收益 \(signedMoney(previous))，已计入该净值日，不计入今日盈亏")
                     .font(.system(size: 10)).foregroundStyle(Theme.muted)
             }
             if p.market != .cn {

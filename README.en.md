@@ -6,7 +6,7 @@ A turtle in your menu bar. The shell is the position, retreating into it is risk
 
 A local-first portfolio decision and review app for macOS. The menu bar panel is for quick quotes and watchlist checks; the main window handles positions, plans, executions, reviews, memory and notifications. The app has no built-in model calls; when AI is needed, Claude Code drives it through the `carapace` CLI with an installable skill. Public quotes only: no broker connection, no order placement, no broker credentials stored.
 
-Current version: **0.1.9** · macOS 13+ · Apple Silicon / Intel
+Current version: **0.1.10** · macOS 13+ · Apple Silicon / Intel
 
 A new empty database starts with no sample data.
 
