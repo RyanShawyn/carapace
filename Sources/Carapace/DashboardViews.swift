@@ -69,6 +69,12 @@ struct OverviewView: View {
                         .buttonStyle(.plain)
                         .font(.system(size: 10.5))
                         .foregroundStyle(Theme.accent)
+                        Button("添加观察") {
+                            state.activeSheet = .watchEditor(nil)
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Theme.accent)
                     }
                     OverviewWatchTable(state: state)
                 }
@@ -203,8 +209,14 @@ struct PositionsView: View {
                     PageHeader("持仓", subtitle: "持仓、计划与流水") {
                         HStack(spacing: 7) {
                             Button("导入交割单") { state.showImport = true }.controlSize(.small)
-                            Button("新建持仓") { state.showIntake = true }
-                                .buttonStyle(.borderedProminent).controlSize(.small)
+                            if state.holdTab == .watch {
+                                Button("添加观察") { state.activeSheet = .watchEditor(nil) }
+                                    .buttonStyle(.borderedProminent).controlSize(.small)
+                                Button("新建持仓") { state.showIntake = true }.controlSize(.small)
+                            } else {
+                                Button("新建持仓") { state.showIntake = true }
+                                    .buttonStyle(.borderedProminent).controlSize(.small)
+                            }
                         }
                     }
                     Picker("", selection: $state.holdTab) {

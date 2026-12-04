@@ -3,10 +3,17 @@ import AppKit
 import CarapaceCore
 
 @MainActor
-final class MainWindowController: NSObject, NSWindowDelegate {
+final class MainWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     private let state: AppState
     private var window: NSWindow?
     private var live = false
+
+    private enum ToolbarID {
+        static let toolbar = NSToolbar.Identifier("Carapace.MainToolbar")
+        static let bell = NSToolbarItem.Identifier("Carapace.Bell")
+        static let refresh = NSToolbarItem.Identifier("Carapace.Refresh")
+        static let new = NSToolbarItem.Identifier("Carapace.New")
+    }
 
     init(state: AppState) {
         self.state = state
@@ -31,6 +38,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             w.setFrameAutosaveName("CarapaceMainWindow")
             w.center()
             w.delegate = self
+            installToolbar(on: w)
             window = w
         }
         NSApp.activate(ignoringOtherApps: true)
@@ -47,6 +55,113 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         guard live else { return }
         live = false
         state.stopLive()
+    }
+
+    // MARK: - Toolbar
+
+    /// SwiftUI 的 .toolbar 在 NSHostingController 托管的窗口里不会生效，
+    /// 这里直接用 NSToolbar 装铃铛、刷新和新建菜单。
+    private func installToolbar(on window: NSWindow) {
+        let toolbar = NSToolbar(identifier: ToolbarID.toolbar)
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        window.toolbar = toolbar
+        window.toolbarStyle = .unified
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [ToolbarID.bell, ToolbarID.refresh, .flexibleSpace, ToolbarID.new]
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [ToolbarID.bell, ToolbarID.refresh, .flexibleSpace, ToolbarID.new]
+    }
+
+    func toolbar(_ toolbar: NSToolbar,
+                 itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        switch itemIdentifier {
+        case ToolbarID.bell:
+            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            item.label = "通知"
+            item.paletteLabel = "通知"
+            item.toolTip = "通知"
+            let host = NSHostingView(rootView: ToolbarBellView(state: state))
+            host.frame = NSRect(x: 0, y: 0, width: 34, height: 24)
+            item.view = host
+            return item
+        case ToolbarID.refresh:
+            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            item.label = "刷新行情"
+            item.paletteLabel = "刷新行情"
+            item.toolTip = "刷新行情"
+            item.image = NSImage(systemSymbolName: "arrow.clockwise",
+                                 accessibilityDescription: "刷新行情")
+            item.target = self
+            item.action = #selector(refreshQuotes)
+            return item
+        case ToolbarID.new:
+            let item = NSMenuToolbarItem(itemIdentifier: itemIdentifier)
+            item.label = "新建"
+            item.paletteLabel = "新建"
+            item.toolTip = "新建持仓或添加观察"
+            item.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "新建")
+            item.showsIndicator = true
+            let menu = NSMenu()
+            menu.addItem(toolbarMenuItem("新建持仓", action: #selector(newPosition)))
+            menu.addItem(.separator())
+            menu.addItem(toolbarMenuItem("添加观察", action: #selector(newWatch)))
+            item.menu = menu
+            return item
+        default:
+            return nil
+        }
+    }
+
+    private func toolbarMenuItem(_ title: String, action: Selector) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        return item
+    }
+
+    @objc private func refreshQuotes() { state.refresh() }
+
+    @objc private func newPosition() {
+        show()
+        state.showIntake = true
+    }
+
+    @objc private func newWatch() {
+        show()
+        state.activeSheet = .watchEditor(nil)
+    }
+}
+
+private struct ToolbarBellView: View {
+    @ObservedObject var state: AppState
+
+    var body: some View {
+        Button {
+            state.notifPanelOpen.toggle()
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: "bell")
+                if state.unreadNotifications > 0 {
+                    Text("\(state.unreadNotifications)")
+                        .font(.system(size: 8, weight: .bold))
+                        .padding(3)
+                        .background(Theme.accent)
+                        .foregroundStyle(.white)
+                        .clipShape(Circle())
+                        .offset(x: 7, y: -7)
+                }
+            }
+            .frame(width: 28, height: 22)
+        }
+        .buttonStyle(.plain)
+        .help("通知")
+        .accessibilityLabel("通知")
     }
 }
 
@@ -83,37 +198,6 @@ struct MainWindowView: View {
             }
         }
         .frame(minWidth: 980, minHeight: 640)
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    state.notifPanelOpen.toggle()
-                } label: {
-                    ZStack(alignment: .topTrailing) {
-                        Image(systemName: "bell")
-                        if state.unreadNotifications > 0 {
-                            Text("\(state.unreadNotifications)")
-                                .font(.system(size: 8, weight: .bold))
-                                .padding(3)
-                                .background(Theme.accent)
-                                .foregroundStyle(.white)
-                                .clipShape(Circle())
-                                .offset(x: 7, y: -7)
-                        }
-                    }
-                }
-                .help("通知").accessibilityLabel("通知")
-                Button { state.refresh() } label: { Image(systemName: "arrow.clockwise") }
-                    .help("刷新行情").accessibilityLabel("刷新行情")
-                Menu {
-                    Button("新建持仓") { state.showIntake = true }
-                    Divider()
-                    Button("添加观察") { state.activeSheet = .watchEditor(nil) }
-                } label: {
-                    Label("新建", systemImage: "plus")
-                }
-                .help("新建持仓或添加观察")
-            }
-        }
         .sheet(item: $state.activeSheet) { sheet in
             SheetHost(state: state, sheet: sheet)
         }
