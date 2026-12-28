@@ -638,6 +638,14 @@ do {
     check(abs(try reopened.cashBalance() - 10_000.55) < 0.001, "现金随数据库持久化")
 } catch { failures.append("cash: \(error)") }
 
+// MARK: - 涨跌显示两位小数
+
+do {
+    check(Fmt.signedPct(1.2345) == "+1.23%", "涨跌正数保留两位小数")
+    check(Fmt.signedPct(-0.876) == "−0.88%", "涨跌负数保留两位小数")
+    check(Fmt.signedPct(0) == "+0.00%", "涨跌为零显示 +0.00%")
+}
+
 if failures.isEmpty { print("CORE TESTS PASS \(checks) checks") }
 else {
     print("CORE TESTS FAIL \(failures.count)/\(checks)")
