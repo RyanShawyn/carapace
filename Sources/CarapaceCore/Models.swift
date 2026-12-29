@@ -449,7 +449,7 @@ public enum Fmt {
     }
 
     public static func signedPct(_ v: Double) -> String {
-        String(format: "%@%.2f%%", v >= 0 ? "+" : "−", abs(v))
+        String(format: "%@%.1f%%", v >= 0 ? "+" : "−", abs(v))
     }
 
     public static func pctInt(_ v: Double) -> String {
